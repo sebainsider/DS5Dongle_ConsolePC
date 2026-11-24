@@ -10,6 +10,7 @@
 #include "bt.h"
 #include "button_shortcut.h"
 #include "button_utils.h"
+#include "led_brightness.h"
 #include "status_gpio.h"
 #include "utils.h"
 #include "hardware/flash.h"
@@ -156,6 +157,10 @@ void config_valid() {
         body->sleep_on_dock = 0;
         printf("[Config] sleep_on_dock is invalid\n");
     }
+    if (body->led_brightness > LED_BRIGHTNESS_MAX) {
+        body->led_brightness = LED_BRIGHTNESS_BRIGHT;
+        printf("[Config] led_brightness is invalid\n");
+    }
     button_remap_valid();
     shortcut_valid();
 }
@@ -263,11 +268,15 @@ void set_config(const uint8_t *new_config, const uint16_t len) {
     gpio_on_disconnect();
 
     const uint8_t prev_sleep_on_dock = config.body.sleep_on_dock;
+    const uint8_t prev_led_brightness = config.body.led_brightness;
     const auto copy_len = len < sizeof(Config_body) ? len : sizeof(Config_body);
     memcpy(&config.body, new_config, copy_len);
-    // If set from legacy tool/web UI (which only sends 24 bytes), preserve sleep_on_dock
-    if (len <= 24) {
+    // Preserve trailing fields when updated by a legacy tool/web UI with a shorter Config_body.
+    if (len <= offsetof(Config_body, sleep_on_dock)) {
         config.body.sleep_on_dock = prev_sleep_on_dock;
+    }
+    if (len <= offsetof(Config_body, led_brightness)) {
+        config.body.led_brightness = prev_led_brightness;
     }
     config_valid();
 
@@ -294,6 +303,7 @@ void set_config(const uint8_t *new_config, const uint16_t len) {
     state.AllowAudioControl = 1;
     state.MicSelect = config.body.mic_select;
     state.NoiseCancelEnable = 1;
+    led_brightness_build_update(state, config.body.led_brightness);
     update_state(state);
 }
 

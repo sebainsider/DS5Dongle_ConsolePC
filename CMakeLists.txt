@@ -126,6 +126,8 @@ add_executable(ds5-bridge
         src/button_remap.h
         src/button_utils.cpp
         src/button_utils.h
+        src/led_brightness.cpp
+        src/led_brightness.h
 )
 
 if (ENABLE_DEBUG)

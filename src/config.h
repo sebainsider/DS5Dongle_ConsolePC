@@ -40,6 +40,7 @@ struct __attribute__((packed)) Config_body {
     uint8_t packet_mode; // 0: double packet(default), 1: single packet
     uint8_t disconnect_on_dock; // bool: 0 disable(default), 1 enable
     uint8_t sleep_on_dock; // bool: 0 disable(default), 1 enable (suspend host PC on dock)
+    uint8_t led_brightness; // 0: bright(default), 1: medium, 2: dim, 3: off
 };
 
 static_assert(sizeof(Config_body) + 1 <= 63); // 0xF6 funcid + body
