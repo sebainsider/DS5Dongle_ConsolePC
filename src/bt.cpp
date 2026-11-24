@@ -791,15 +791,18 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                     SetStateData state = {
                         .AllowAudioControl = 1,
                         .AllowLedColor = 1,
+                        .AllowPlayerIndicators = 1,
                         .MicSelect = get_config().mic_select,
                         .NoiseCancelEnable = 1,
                         .AllowLightBrightnessChange = 1,
                         .AllowColorLightFadeAnimation = 1,
                         .LightFadeAnimation = LightFadeAnimation::FadeOut,
                         .LightBrightness = LightBrightness::Bright,
-                        // RGB LED: R, G, B (Nijika Color!)✨
-                        .LedRed = 0xff,
-                        .LedGreen = 0xd7,
+                        // PS5-style connect: fade out pairing blue, fade in Player 1 LED (--x--)
+                        .PlayerLight3 = 1,
+                        .PlayerLightFade = 0,
+                        .LedRed = 0x00,
+                        .LedGreen = 0x00,
                         .LedBlue = 0x00,
                     };
                     led_brightness_filter(state, get_config().led_brightness, true);
