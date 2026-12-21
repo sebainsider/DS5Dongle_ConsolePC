@@ -141,12 +141,14 @@ static void missing_controller_type() {
     CHECK((reconnects == std::vector<bool>{false}));
 }
 
+constexpr uint64_t suspend_disconnect_us = 7'000'000;
+
 static void suspend_before_connect(bool enable_wake) {
     config.enable_wake = enable_wake;
     suspended = true;
     tud_suspend_cb(true);
     connect_controller();
-    tick(4000000);
+    tick(suspend_disconnect_us + 1);
     CHECK(bt_connected);
 }
 
@@ -156,7 +158,7 @@ static void connected_suspend(bool enable_wake) {
     connect_controller();
     suspended = true;
     tud_suspend_cb(true);
-    tick(2999999);
+    tick(suspend_disconnect_us - 1);
     CHECK(bt_connected);
     tick(1);
     CHECK(!bt_connected);
