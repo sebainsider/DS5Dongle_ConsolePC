@@ -26,8 +26,9 @@
 #include "pico/stdio_usb.h"
 #endif
 #include "config.h"
+#include "lightbar.h"
+#include "player_lights.h"
 #include "cmd.h"
-#include "led_brightness.h"
 #include "status_gpio.h"
 #include "pico/time.h"
 #if ENABLE_BATT_LED
@@ -38,9 +39,17 @@ uint8_t reportSeqCounter = 0;
 uint8_t packetCounter = 0;
 bool spk_active = false;
 
-USBGetStateData interrupt_in_data{};
+USBGetStateData interrupt_in_data{
+    .LeftStickX = 128,
+    .LeftStickY = 128,
+    .RightStickX = 128,
+    .RightStickY = 128,
+    .DPad = None,
+    .Touch = {.Finger = {{.NotTouching = 1}, {.NotTouching = 1}}},
+};
 
 bool report_dirty = false;
+static PlayerLights player_lights;
 
 void __not_in_flash_func(interrupt_loop)() {
     if (usb_keyboard_only || usb_reconfiguring || !tud_hid_ready()) return;
@@ -49,7 +58,7 @@ void __not_in_flash_func(interrupt_loop)() {
     if (get_config().polling_rate_mode != 3) {
         USBGetStateData report = interrupt_in_data;
         touchpad_mouse_filter_report(report);
-        button_remap_apply(report);
+        button_remap_apply(report, to_ms_since_boot(get_absolute_time()));
         if (!tud_hid_report(0x01, &report, sizeof(report))) {
             printf("[USBHID] tud_hid_report error\n");
         }
@@ -68,7 +77,7 @@ void __not_in_flash_func(interrupt_loop)() {
     // Only send to TinyUSB if we actually grabbed fresh data
     if (should_send) {
         touchpad_mouse_filter_report(report);
-        button_remap_apply(report);
+        button_remap_apply(report, to_ms_since_boot(get_absolute_time()));
         if (!tud_hid_report(0x01, &report, sizeof(report))) {
             printf("[USBHID] tud_hid_report error\n");
 
@@ -152,6 +161,12 @@ void __not_in_flash_func(on_bt_data)(CHANNEL_TYPE channel, uint8_t *data, uint16
         // modes silently breaks wake while the host is suspended.
         wake_on_bt_input(data + 3, len - 3);
         memcpy(&interrupt_in_data, data + 3, sizeof(interrupt_in_data));
+        if (bt_is_connected()) {
+            player_lights.update(interrupt_in_data, get_config().player_light_battery, update_state);
+        } else {
+            player_lights = {};
+            button_remap_reset();
+        }
         if (!usb_keyboard_only && !usb_reconfiguring) {
             button_shortcut_tick(interrupt_in_data);
             touchpad_mouse_tick(interrupt_in_data);
@@ -252,6 +267,8 @@ static void forward_output_report(uint8_t const *data, uint16_t len) {
     memcpy(&state, data, n);
 
     const auto &config = get_config();
+    filter_host_lightbar(state, config.lightbar);
+    player_lights.filter_host(state, config.player_light_battery);
     if (config.trigger_reduce > 0) {
         state.AllowMotorPowerLevel = 1;
         state.TriggerMotorPowerReduction = config.trigger_reduce;
@@ -278,7 +295,6 @@ static void forward_output_report(uint8_t const *data, uint16_t len) {
         state.AllowAudioMute = 0;
         state.AllowMuteLight = 0;
     }
-    led_brightness_filter(state, config.led_brightness);
 
     memcpy(outputData + 3, &state, sizeof(SetStateData));
     bt_write(outputData, sizeof(outputData));

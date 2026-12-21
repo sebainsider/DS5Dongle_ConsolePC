@@ -63,7 +63,6 @@ REPORT_REMAP = 0xFA       # GET/SET_REPORT: button remap table
 REPORT_SHORTCUT = 0xFB    # GET/SET_REPORT: shortcut slots
 
 FUNC_UPDATE = 0x01       # update config in RAM
-FUNC_UPDATE_V6 = 0x06    # update the full v6 body
 FUNC_SAVE = 0x02         # persist to flash
 FUNC_RECONNECT = 0x03    # reconnect tinyusb device
 
@@ -77,7 +76,7 @@ FEATURE_REPORT_LEN = SET_DATA_LEN + 1  # report id + descriptor report count
 # interval and an explicit read barrier between update and save.
 HID_SET_REPORT_DELAY = 0.05
 
-CONFIG_VERSION = 6       # HID schema version; version 5 is supported for older devices
+CONFIG_VERSION = 5       # src/config.cpp CONFIG_VERSION (display only)
 
 BUTTON_NAMES = (
     "DPadNorth",
@@ -267,7 +266,7 @@ FIELDS = [
     ("speaker_gain",       "u8",    lambda v: 0 <= v <= 7,       "[0, 7]"),
     ("inactive_time",      "u8",    lambda v: 0 <= v <= 60,      "[0, 60] minutes (0 disable)"),
     ("disable_pico_led",   "u8",    lambda v: v in (0, 1),       "0/1"),
-    ("polling_rate_mode",  "u8",    lambda v: v in (0, 1, 2),    "0:250Hz 1:500Hz 2:real-time"),
+    ("polling_rate_mode",  "u8",    lambda v: v in (0, 1, 2, 3), "0:250Hz 1:500Hz 2:1000Hz 3:real-time"),
     ("audio_buffer_length","u8",    lambda v: 16 <= v <= 128,    "[16, 128]"),
     ("controller_mode",    "u8",    lambda v: v in (0, 1, 2),    "0:DS5 1:DSE 2:Auto"),
     ("enable_usb_sn",      "u8",    lambda v: v in (0, 1),       "0/1 (USB serial number)"),
@@ -288,11 +287,25 @@ FIELDS = [
     ("touchpad_mouse_scroll_invert","u8", lambda v: v in (0, 1), "0:natural scrolling 1:traditional"),
     ("touchpad_mouse_tap_disable","u8", lambda v: v in (0, 1),   "0:tap to click 1:click only"),
     ("touchpad_mouse_accel","u8",   lambda v: 0 <= v <= 10,      "[0, 10] pointer acceleration, 0 off, 3 default"),
-    ("led_brightness",     "u8",    lambda v: v in (0, 1, 2, 3), "0:bright 1:medium 2:dim 3:off (lightbar + player LEDs)"),
+    ("lightbar_red",       "u8",    lambda v: 0 <= v <= 255,     "[0, 255] light bar red"),
+    ("lightbar_green",     "u8",    lambda v: 0 <= v <= 255,     "[0, 255] light bar green"),
+    ("lightbar_blue",      "u8",    lambda v: 0 <= v <= 255,     "[0, 255] light bar blue"),
+    ("reset_light_on_exit","u8",    lambda v: v in (0, 1),       "0/1 (restore light bar color on ResetLight)"),
+    ("lock_light",         "u8",    lambda v: v in (0, 1),       "0/1 (ignore host light bar color changes)"),
+    ("player_light_battery","u8",   lambda v: v in (0, 1),       "0:game controls player lights 1:show battery level"),
+    ("touchpad_mouse_toggle_button","u8",
+     lambda v: 0 <= v < BUTTON_COUNT and v != BUTTON_NAME_TO_ID["pad"],
+     "ButtonId held with touchpad click to toggle mouse (20=PS/Home default, 27=Disable; 21=Pad disallowed)"),
 ]
 FIELD_NAMES = [f[0] for f in FIELDS]
 # Little-endian, no padding -- matches __attribute__((packed)) Config_body.
-STRUCT_FMT = "<" + "".join(KIND_TO_CODE[f[1]] for f in FIELDS)
+PRESENCE_DEFAULTS = {
+    "lock_light": dict(lightbar_red=255, lightbar_green=215, lightbar_blue=0, reset_light_on_exit=0, lock_light=0),
+    "player_light_battery": dict(player_light_battery=0),
+    "touchpad_mouse_toggle_button": dict(touchpad_mouse_toggle_button=BUTTON_NAME_TO_ID["home"]),
+}
+STRUCT_FMT = "<" + "".join(KIND_TO_CODE[kind] + ("B" if name in PRESENCE_DEFAULTS else "")
+                          for name, kind, *_ in FIELDS)
 BODY_SIZE = struct.calcsize(STRUCT_FMT)
 if BODY_SIZE > SET_DATA_LEN - 1:
     raise RuntimeError(
@@ -306,6 +319,8 @@ def unpack_config(body):
     cfg = {}
     for name, kind, _validator, _helptext in FIELDS:
         cfg[name] = next(unpacked)
+        if name in PRESENCE_DEFAULTS and next(unpacked) != 1:
+            cfg.update(PRESENCE_DEFAULTS[name])
     return cfg
 
 
@@ -316,6 +331,8 @@ def pack_config(cfg):
         if not validator(value):
             raise ValueError(f"Invalid value for {name}: {value!r}")
         values.append(value)
+        if name in PRESENCE_DEFAULTS:
+            values.append(1)
     return struct.pack(STRUCT_FMT, *values)
 
 
@@ -370,25 +387,11 @@ def read_config(dev):
     raw_body = bytes(data[1:]) if data[0] == REPORT_GET_CONFIG else bytes(data)
     if len(raw_body) < 24:
         sys.exit(f"Short config read: got {len(raw_body)} bytes, expected at least 24.")
-    version = raw_body[0]
-    if version not in (5, CONFIG_VERSION):
-        sys.exit(f"Unsupported HID config version: {version}.")
-    if version == CONFIG_VERSION and len(raw_body) < BODY_SIZE:
-        sys.exit(f"Short version {version} config read: expected {BODY_SIZE} bytes.")
     # If reading from older firmware that lacks newer fields (e.g. sleep_on_dock), pad with 0
     if len(raw_body) < BODY_SIZE:
         raw_body = raw_body + b"\x00" * (BODY_SIZE - len(raw_body))
     body = raw_body[:BODY_SIZE]
-    cfg = unpack_config(body)
-    if version == 5:
-        cfg["led_brightness"] = None
-        # A valid mouse speed distinguishes master from padded LED-only reports.
-        if not 1 <= cfg["touchpad_mouse_speed"] <= 20:
-            cfg["_legacy_tail"] = body[25:31]
-            for name in FIELD_NAMES:
-                if name.startswith("touchpad_mouse"):
-                    cfg[name] = None
-    return cfg
+    return unpack_config(body)
 
 def read_version(dev):
     try:
@@ -434,16 +437,9 @@ def send_feature_report(dev, data, operation, report_id=REPORT_SET):
 
 
 def write_config(dev, cfg, save):
-    values = {name: 0 if value is None else value for name, value in cfg.items()}
-    body = pack_config(values)
-    if cfg["config_version"] == CONFIG_VERSION:
-        command = FUNC_UPDATE_V6
-    else:
-        command = FUNC_UPDATE
-        body = body[:31]
-        if "_legacy_tail" in cfg:
-            body = body[:25] + cfg["_legacy_tail"]
-    data = bytes([command]) + body
+    body = pack_config(cfg)
+    # [report id][funcid 0x01][body...] padded to SET_DATA_LEN data bytes.
+    data = bytes([FUNC_UPDATE]) + body
     data = data[:SET_DATA_LEN].ljust(SET_DATA_LEN, b"\x00")
     send_feature_report(dev, data, "updating config")
 
@@ -484,10 +480,10 @@ def save_button_sector(dev, save):
 
 
 def fmt_value(name, value):
-    if value is None:
-        return "n/a"
     if name == "haptics_gain":
         return f"{value:.3f}"
+    if name == "touchpad_mouse_toggle_button":
+        return f"{value} ({button_name(value)})"
     return str(value)
 
 
@@ -511,7 +507,14 @@ def parse_assignment(token):
     try:
         value = float(raw) if kind == "float" else int(raw, 0)
     except ValueError:
-        sys.exit(f"Bad value '{raw}' for {name}.")
+        if name == "touchpad_mouse_toggle_button":
+            key = normalize_button_name(raw)
+            if key in BUTTON_NAME_TO_ID:
+                value = BUTTON_NAME_TO_ID[key]
+            else:
+                sys.exit(f"Bad value '{raw}' for {name}.")
+        else:
+            sys.exit(f"Bad value '{raw}' for {name}.")
     if not validator(value):
         helptext = dict((f[0], f[3]) for f in FIELDS)[name]
         sys.exit(f"Value {raw} out of range for {name} (expected {helptext}).")
@@ -552,9 +555,6 @@ def cmd_set(args):
     dev = open_device()
     try:
         cfg = read_config(dev)
-        for name in updates:
-            if cfg[name] is None:
-                sys.exit(f"{name} is unavailable with this firmware.")
         cfg.update(updates)
         new_cfg = write_config(dev, cfg, save=not args.no_save)
     finally:

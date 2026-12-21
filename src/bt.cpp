@@ -21,7 +21,7 @@
 #include "classic/sdp_client.h"
 #include "bluetooth_sdp.h"
 #include "config.h"
-#include "led_brightness.h"
+#include "lightbar.h"
 #include "status_gpio.h"
 #include "fake_ds5.h"
 #include "wake.h"
@@ -134,10 +134,10 @@ bool bt_disconnect() {
         return false;
     }
 
-    // 0x13 = remote user terminated connection
-    printf("[HCI] Disconnect requested handle=0x%04X reason=0x13\n", acl_handle);
-    hci_send_cmd(&hci_disconnect, acl_handle, 0x13);
-    return true;
+    // Queue ACL disconnect through GAP so BTstack deduplicates concurrent
+    // requests and drops no-ops when the link is already tearing down.
+    printf("[HCI] Disconnect requested handle=0x%04X\n", acl_handle);
+    return gap_disconnect(acl_handle) == ERROR_CODE_SUCCESS;
 }
 
 bool bt_is_connected() {
@@ -414,6 +414,13 @@ static bool class_of_device_is_peripheral(uint32_t cod) {
     return (cod & 0x00001f00) == 0x00000500;
 }
 
+// Major class Peripheral + minor Gamepad (DualSense advertises CoD 0x002508).
+// Used to accept controllers in the multi-slot pairing mode (PS + action
+// button) whatever name they advertise; identity is then checked via SDP.
+static bool class_of_device_is_gamepad(uint32_t cod) {
+    return (cod & 0x00001ffc) == 0x00000508;
+}
+
 static void sdp_device_id_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
     (void) channel;
     (void) size;
@@ -458,7 +465,8 @@ static void sdp_device_id_packet_handler(uint8_t packet_type, uint16_t channel, 
                 sdp_device_id.product_id_available &&
                 sdp_device_id.vendor_id_source == DEVICE_ID_VENDOR_ID_SOURCE_USB &&
                 sdp_device_id.vendor_id == 0x054c &&
-                sdp_device_id.product_id == 0x0ce6;
+                (sdp_device_id.product_id == 0x0ce6 ||   // DualSense
+                 sdp_device_id.product_id == 0x0df2);    // DualSense Edge
             printf("[SDP] Device ID result status=0x%02X vendor=0x%04X product=0x%04X source=0x%04X\n",
                    status, sdp_device_id.vendor_id, sdp_device_id.product_id, sdp_device_id.vendor_id_source);
             candidate_requires_sdp = false;
@@ -536,7 +544,8 @@ static void __not_in_flash_func(hci_packet_handler)(uint8_t packet_type, uint16_
             // (controller-initiated) is blocked at CONNECTION_REQUEST.
             const bool is_dualsense_name = inquiry_name_is_dualsense(name, name_len);
             const bool is_generic_controller =
-                inquiry_name_is_wireless_controller(name, name_len) && class_of_device_is_peripheral(cod);
+                (inquiry_name_is_wireless_controller(name, name_len) && class_of_device_is_peripheral(cod)) ||
+                (!is_dualsense_name && class_of_device_is_gamepad(cod));
             if (!is_dualsense_name && !is_generic_controller) {
                 break;
             }
@@ -778,7 +787,6 @@ static void __not_in_flash_func(hci_packet_handler)(uint8_t packet_type, uint16_
 #if ENABLE_BATT_LED
             battery_led_on_disconnect();
 #endif
-            led_brightness_reset();
             printf("[HCI] Disconnected reason=0x%02X\n", reason);
             bt_data_callback(INTERRUPT, const_cast<uint8_t *>(state_init_data), sizeof(state_init_data));
             // gap_inquiry_start(30);
@@ -899,22 +907,16 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                     printf("Init DualSense\n");
 
                     init_feature();
-                    led_brightness_reset();
                     SetStateData state = {
                         .AllowAudioControl = 1,
-                        .AllowLedColor = 1,
                         .MicSelect = get_config().mic_select,
                         .NoiseCancelEnable = 1,
                         .AllowLightBrightnessChange = 1,
                         .AllowColorLightFadeAnimation = 1,
                         .LightFadeAnimation = LightFadeAnimation::FadeOut,
                         .LightBrightness = LightBrightness::Bright,
-                        // RGB LED: R, G, B (Nijika Color!)✨
-                        .LedRed = 0xff,
-                        .LedGreen = 0xd7,
-                        .LedBlue = 0x00,
                     };
-                    led_brightness_filter(state, get_config().led_brightness, true);
+                    apply_lightbar_color(state, get_config().lightbar);
                     update_state(state);
 
                     // Re-arm controller mic streaming for the new link. The 0x32
@@ -961,18 +963,17 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
 
         case L2CAP_EVENT_CHANNEL_CLOSED: {
             const uint16_t local_cid = l2cap_event_channel_closed_get_local_cid(packet);
-            if (local_cid == hid_control_cid) {
+            if (local_cid != 0 && local_cid == hid_control_cid) {
                 hid_control_cid = 0;
                 printf("[L2CAP] HID Control closed cid=0x%04X\n", local_cid);
-            } else if (local_cid == hid_interrupt_cid) {
+            } else if (local_cid != 0 && local_cid == hid_interrupt_cid) {
                 hid_interrupt_cid = 0;
                 printf("[L2CAP] HID Interrupt closed cid=0x%04X\n", local_cid);
             } else {
                 printf("[L2CAP] Channel closed cid=0x%04X\n", local_cid);
+                break;
             }
-            if (hid_control_cid == 0 && hid_interrupt_cid == 0) {
-                bt_disconnect();
-            }
+            bt_disconnect();
             break;
         }
 
@@ -1014,8 +1015,8 @@ static bool control_send_wait(const uint8_t *data, uint16_t len, uint16_t timeou
     return false;
 }
 
-void __not_in_flash_func(bt_write)(const uint8_t *data, const uint16_t len) {
-    if (hid_interrupt_cid == 0) return;
+bool __not_in_flash_func(bt_write)(const uint8_t *data, const uint16_t len) {
+    if (hid_interrupt_cid == 0) return false;
     static send_element packet{};
     packet.len = len + 1;
     packet.data[0] = 0xA2;
@@ -1024,11 +1025,12 @@ void __not_in_flash_func(bt_write)(const uint8_t *data, const uint16_t len) {
 
     if (!queue_try_add(&send_fifo, &packet)) {
         printf("[L2CAP bt_write] Error: Failed to add packet to send FIFO\n");
-        return;
+        return false;
     }
     if (queue_get_level(&send_fifo) == 1) {
         l2cap_request_can_send_now_event(hid_interrupt_cid);
     }
+    return true;
 }
 
 vector<uint8_t> get_feature_data(uint8_t reportId, uint16_t len) {
@@ -1133,12 +1135,12 @@ void init_feature() {
     get_feature_data(0x05, 41);
 }
 
-void update_state(const SetStateData &state) {
+bool update_state(const SetStateData &state) {
     uint8_t pkt[142]{};
     pkt[0] = 0x32;
     pkt[1] = 0x10;
     pkt[2] = 0x90;
     pkt[3] = 0x3f;
     memcpy(pkt + 4, &state, sizeof(SetStateData));
-    bt_write(pkt, sizeof(pkt));
+    return bt_write(pkt, sizeof(pkt));
 }

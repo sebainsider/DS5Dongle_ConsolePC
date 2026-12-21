@@ -42,9 +42,6 @@ uint16_t pico_cmd_get(uint8_t report_id, uint8_t *buffer, uint16_t reqlen) {
         }
         const auto len = std::min(sizeof(Config_body),static_cast<size_t>(reqlen));
         memcpy(buffer,&get_config(),len);
-        if (len > 0) {
-            buffer[0] = CONFIG_HID_VERSION;
-        }
         return len;
     }
     if (report_id == 0xf8) {
@@ -79,9 +76,18 @@ uint16_t pico_cmd_get(uint8_t report_id, uint8_t *buffer, uint16_t reqlen) {
     }
     if (report_id == 0xfa) {
         printf("[HID] Receive 0xfa getting button remaps\n");
-        const auto len = std::min(static_cast<size_t>(BUTTON_REMAP_COUNT),
-                                  static_cast<size_t>(reqlen));
-        memcpy(buffer, get_button().button_remap, len);
+        uint8_t report[REMAP_REPORT_SIZE];
+        const auto &button = get_button();
+        memcpy(report, button.button_remap, BUTTON_REMAP_COUNT);
+        memcpy(report + BUTTON_REMAP_COUNT, button.touchpad_remap, TOUCHPAD_REMAP_COUNT);
+        report[TOUCHPAD_REMAP_REPORT_SIZE - 1] = TOUCHPAD_REMAP_MARKER;
+        const size_t stick_offset = TOUCHPAD_REMAP_REPORT_SIZE;
+        memcpy(report + stick_offset, button.stick_remap, STICK_REMAP_COUNT);
+        memcpy(report + stick_offset + STICK_REMAP_COUNT, button.stick_threshold, STICK_REMAP_COUNT);
+        report[stick_offset + 2 * STICK_REMAP_COUNT] = button.stick_hold_mask;
+        report[REMAP_REPORT_SIZE - 1] = STICK_REMAP_MARKER;
+        const auto len = std::min(sizeof(report), static_cast<size_t>(reqlen));
+        memcpy(buffer, report, len);
         return len;
     }
     if (report_id == 0xfb) {
@@ -120,18 +126,11 @@ void pico_cmd_set(uint8_t report_id, uint8_t const *buffer, uint16_t bufsize) {
     // 0x01 update config in variable
     // 0x02 write config to flash
     // 0x03 reconnect tinyusb device;
-    if (buffer[0] == PICO_CMD_UPDATE_CONFIG && bufsize >= 25) {
-        // Old clients may pad 24–26 bytes with zeros or use byte 25 for brightness.
-        const auto body_size = bufsize - 1;
-        const bool has_touchpad = body_size > offsetof(Config_body, touchpad_mouse_speed) &&
-            buffer[1 + offsetof(Config_body, touchpad_mouse_speed)] >= TOUCHPAD_MOUSE_SPEED_MIN &&
-            buffer[1 + offsetof(Config_body, touchpad_mouse_speed)] <= TOUCHPAD_MOUSE_SPEED_MAX;
-        const auto limit = has_touchpad ? offsetof(Config_body, led_brightness) : offsetof(Config_body, touchpad_mouse);
-        set_config(buffer + 1, std::min(static_cast<size_t>(body_size), limit));
-    }
-    if (buffer[0] == PICO_CMD_UPDATE_CONFIG_V6 && bufsize >= 1 + sizeof(Config_body) &&
-        buffer[1] == CONFIG_HID_VERSION) {
-        set_config(buffer + 1, sizeof(Config_body));
+    if (buffer[0] == 0x01) {
+#if ENABLE_VERBOSE
+        printf("[CMD] Enter config set func\n");
+#endif
+        set_config(buffer + 1, bufsize - 1);
     }
     if (buffer[0] == PICO_CMD_SAVE_TO_FLASH) {
         printf("[CMD] Enter config save func\n");

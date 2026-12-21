@@ -15,6 +15,17 @@
 
 constexpr uint16_t CONFIG_STORAGE_SIZE = 64;
 
+struct __attribute__((packed)) LightbarConfig {
+    uint8_t red;
+    uint8_t green;
+    uint8_t blue;
+    uint8_t reset_on_exit;
+    uint8_t locked;
+    uint8_t present;
+};
+
+constexpr LightbarConfig DEFAULT_LIGHTBAR{0xff, 0xd7, 0x00, 0, 0, 1};
+
 //    64 bytes    |
 //     Config     |     Button
 
@@ -47,13 +58,18 @@ struct __attribute__((packed)) Config_body {
     uint8_t touchpad_mouse_scroll_invert; // bool: 0 natural scrolling (default), 1 traditional
     uint8_t touchpad_mouse_tap_disable; // bool: 0 tap to click (default), 1 click only
     uint8_t touchpad_mouse_accel; // [0,10] pointer acceleration, 0 off, 3 default
-    uint8_t led_brightness; // 0: bright(default), 1: medium, 2: dim, 3: off
+    LightbarConfig lightbar;
+    uint8_t player_light_battery;
+    uint8_t player_light_battery_present;
+    uint8_t touchpad_mouse_toggle_button; // ButtonId (default ButtonHome; ButtonPad disallowed; Disable turns off toggle)
+    uint8_t touchpad_mouse_toggle_button_present;
 };
 
+static_assert(offsetof(Config_body, lightbar) == 31);
+static_assert(offsetof(Config_body, player_light_battery) == 37);
+static_assert(offsetof(Config_body, touchpad_mouse_toggle_button) == 39);
+static_assert(sizeof(Config_body) == 41);
 static_assert(sizeof(Config_body) + 1 <= 63); // 0xF6 funcid + body
-static_assert(offsetof(Config_body, touchpad_mouse) == 25);
-static_assert(offsetof(Config_body, led_brightness) == 31);
-constexpr uint8_t CONFIG_HID_VERSION = 6;
 
 struct __attribute__((packed)) Config {
     uint32_t magic;
@@ -66,6 +82,11 @@ struct __attribute__((packed)) Config {
 struct __attribute__((packed)) Button {
     uint8_t button_remap[BUTTON_REMAP_COUNT]; // orig_btn:target_btn
     ButtonShortcut shortcuts[BUTTON_SHORTCUT_COUNT];
+    uint8_t touchpad_remap[TOUCHPAD_REMAP_COUNT];
+    uint8_t stick_remap[STICK_REMAP_COUNT];
+    uint8_t stick_threshold[STICK_REMAP_COUNT];
+    uint8_t stick_hold_mask;
+    uint8_t stick_remap_present;
 };
 
 struct __attribute__((packed)) ConfigStorage {
@@ -74,7 +95,7 @@ struct __attribute__((packed)) ConfigStorage {
 };
 
 static_assert(offsetof(ConfigStorage, button) == CONFIG_STORAGE_SIZE);
-static_assert(BUTTON_REMAP_COUNT <= BUTTON_REPORT_SIZE); // 0xFA payload
+static_assert(REMAP_REPORT_SIZE <= BUTTON_REPORT_SIZE); // 0xFA payload
 static_assert(sizeof(Button::shortcuts) <= BUTTON_REPORT_SIZE); // 0xFB payload
 
 void config_default();
