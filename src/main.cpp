@@ -27,6 +27,7 @@
 #endif
 #include "config.h"
 #include "cmd.h"
+#include "led_brightness.h"
 #include "status_gpio.h"
 #include "pico/time.h"
 #if ENABLE_BATT_LED
@@ -277,6 +278,7 @@ static void forward_output_report(uint8_t const *data, uint16_t len) {
         state.AllowAudioMute = 0;
         state.AllowMuteLight = 0;
     }
+    led_brightness_filter(state, config.led_brightness);
 
     memcpy(outputData + 3, &state, sizeof(SetStateData));
     bt_write(outputData, sizeof(outputData));

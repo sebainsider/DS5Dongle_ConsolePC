@@ -10,6 +10,7 @@
 #include "bt.h"
 #include "button_shortcut.h"
 #include "button_utils.h"
+#include "led_brightness.h"
 #include "status_gpio.h"
 #include "utils.h"
 #include "hardware/flash.h"
@@ -63,6 +64,12 @@ void config_valid() {
         }
     }
     if (config.size != sizeof(Config_body)) {
+        // Version 5 on the LED-only branch stored brightness at byte 25.
+        config.body.led_brightness = config.size == 26 ? config.body.touchpad_mouse : 0;
+        if (config.size <= 26) {
+            memset(&config.body.touchpad_mouse, 0xff,
+                   offsetof(Config_body, led_brightness) - offsetof(Config_body, touchpad_mouse));
+        }
         config.size = sizeof(Config_body);
         printf("[Config] Config Body size is invalid\n");
     }
@@ -182,6 +189,10 @@ void config_valid() {
         body->touchpad_mouse_accel = TOUCHPAD_MOUSE_ACCEL_DEFAULT;
         printf("[Config] touchpad_mouse_accel is invalid\n");
     }
+    if (body->led_brightness > LED_BRIGHTNESS_MAX) {
+        body->led_brightness = LED_BRIGHTNESS_BRIGHT;
+        printf("[Config] led_brightness is invalid\n");
+    }
     button_remap_valid();
     shortcut_valid();
 }
@@ -288,13 +299,9 @@ void set_config(const uint8_t *new_config, const uint16_t len) {
     const bool controller_connected = bt_is_connected();
     gpio_on_disconnect();
 
-    const uint8_t prev_sleep_on_dock = config.body.sleep_on_dock;
     const auto copy_len = len < sizeof(Config_body) ? len : sizeof(Config_body);
     memcpy(&config.body, new_config, copy_len);
-    // If set from legacy tool/web UI (which only sends 24 bytes), preserve sleep_on_dock
-    if (len <= 24) {
-        config.body.sleep_on_dock = prev_sleep_on_dock;
-    }
+    config.body.config_version = CONFIG_VERSION;
     config_valid();
 
     if (controller_connected && config.body.status_gpio_mode != STATUS_GPIO_MODE_BUTTON) {
@@ -320,6 +327,7 @@ void set_config(const uint8_t *new_config, const uint16_t len) {
     state.AllowAudioControl = 1;
     state.MicSelect = config.body.mic_select;
     state.NoiseCancelEnable = 1;
+    led_brightness_build_update(state, config.body.led_brightness);
     update_state(state);
 }
 

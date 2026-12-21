@@ -63,6 +63,7 @@ REPORT_REMAP = 0xFA       # GET/SET_REPORT: button remap table
 REPORT_SHORTCUT = 0xFB    # GET/SET_REPORT: shortcut slots
 
 FUNC_UPDATE = 0x01       # update config in RAM
+FUNC_UPDATE_V6 = 0x06    # update the full v6 body
 FUNC_SAVE = 0x02         # persist to flash
 FUNC_RECONNECT = 0x03    # reconnect tinyusb device
 
@@ -76,7 +77,7 @@ FEATURE_REPORT_LEN = SET_DATA_LEN + 1  # report id + descriptor report count
 # interval and an explicit read barrier between update and save.
 HID_SET_REPORT_DELAY = 0.05
 
-CONFIG_VERSION = 5       # src/config.cpp CONFIG_VERSION (display only)
+CONFIG_VERSION = 6       # HID schema version; version 5 is supported for older devices
 
 BUTTON_NAMES = (
     "DPadNorth",
@@ -287,6 +288,7 @@ FIELDS = [
     ("touchpad_mouse_scroll_invert","u8", lambda v: v in (0, 1), "0:natural scrolling 1:traditional"),
     ("touchpad_mouse_tap_disable","u8", lambda v: v in (0, 1),   "0:tap to click 1:click only"),
     ("touchpad_mouse_accel","u8",   lambda v: 0 <= v <= 10,      "[0, 10] pointer acceleration, 0 off, 3 default"),
+    ("led_brightness",     "u8",    lambda v: v in (0, 1, 2, 3), "0:bright 1:medium 2:dim 3:off (lightbar + player LEDs)"),
 ]
 FIELD_NAMES = [f[0] for f in FIELDS]
 # Little-endian, no padding -- matches __attribute__((packed)) Config_body.
@@ -368,11 +370,25 @@ def read_config(dev):
     raw_body = bytes(data[1:]) if data[0] == REPORT_GET_CONFIG else bytes(data)
     if len(raw_body) < 24:
         sys.exit(f"Short config read: got {len(raw_body)} bytes, expected at least 24.")
+    version = raw_body[0]
+    if version not in (5, CONFIG_VERSION):
+        sys.exit(f"Unsupported HID config version: {version}.")
+    if version == CONFIG_VERSION and len(raw_body) < BODY_SIZE:
+        sys.exit(f"Short version {version} config read: expected {BODY_SIZE} bytes.")
     # If reading from older firmware that lacks newer fields (e.g. sleep_on_dock), pad with 0
     if len(raw_body) < BODY_SIZE:
         raw_body = raw_body + b"\x00" * (BODY_SIZE - len(raw_body))
     body = raw_body[:BODY_SIZE]
-    return unpack_config(body)
+    cfg = unpack_config(body)
+    if version == 5:
+        cfg["led_brightness"] = None
+        # A valid mouse speed distinguishes master from padded LED-only reports.
+        if not 1 <= cfg["touchpad_mouse_speed"] <= 20:
+            cfg["_legacy_tail"] = body[25:31]
+            for name in FIELD_NAMES:
+                if name.startswith("touchpad_mouse"):
+                    cfg[name] = None
+    return cfg
 
 def read_version(dev):
     try:
@@ -418,9 +434,16 @@ def send_feature_report(dev, data, operation, report_id=REPORT_SET):
 
 
 def write_config(dev, cfg, save):
-    body = pack_config(cfg)
-    # [report id][funcid 0x01][body...] padded to SET_DATA_LEN data bytes.
-    data = bytes([FUNC_UPDATE]) + body
+    values = {name: 0 if value is None else value for name, value in cfg.items()}
+    body = pack_config(values)
+    if cfg["config_version"] == CONFIG_VERSION:
+        command = FUNC_UPDATE_V6
+    else:
+        command = FUNC_UPDATE
+        body = body[:31]
+        if "_legacy_tail" in cfg:
+            body = body[:25] + cfg["_legacy_tail"]
+    data = bytes([command]) + body
     data = data[:SET_DATA_LEN].ljust(SET_DATA_LEN, b"\x00")
     send_feature_report(dev, data, "updating config")
 
@@ -461,6 +484,8 @@ def save_button_sector(dev, save):
 
 
 def fmt_value(name, value):
+    if value is None:
+        return "n/a"
     if name == "haptics_gain":
         return f"{value:.3f}"
     return str(value)
@@ -527,6 +552,9 @@ def cmd_set(args):
     dev = open_device()
     try:
         cfg = read_config(dev)
+        for name in updates:
+            if cfg[name] is None:
+                sys.exit(f"{name} is unavailable with this firmware.")
         cfg.update(updates)
         new_cfg = write_config(dev, cfg, save=not args.no_save)
     finally:

@@ -47,9 +47,13 @@ struct __attribute__((packed)) Config_body {
     uint8_t touchpad_mouse_scroll_invert; // bool: 0 natural scrolling (default), 1 traditional
     uint8_t touchpad_mouse_tap_disable; // bool: 0 tap to click (default), 1 click only
     uint8_t touchpad_mouse_accel; // [0,10] pointer acceleration, 0 off, 3 default
+    uint8_t led_brightness; // 0: bright(default), 1: medium, 2: dim, 3: off
 };
 
 static_assert(sizeof(Config_body) + 1 <= 63); // 0xF6 funcid + body
+static_assert(offsetof(Config_body, touchpad_mouse) == 25);
+static_assert(offsetof(Config_body, led_brightness) == 31);
+constexpr uint8_t CONFIG_HID_VERSION = 6;
 
 struct __attribute__((packed)) Config {
     uint32_t magic;

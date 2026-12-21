@@ -63,15 +63,14 @@ inline bool tud_hid_n_report(uint8_t instance, uint8_t id, const void* data, uin
 class TouchpadMouseTests(unittest.TestCase):
     def test_config_fields(self):
         names = tool.FIELD_NAMES
-        self.assertEqual(names[-6:], ['touchpad_mouse', 'touchpad_mouse_speed',
-                                      'touchpad_mouse_scroll_speed', 'touchpad_mouse_scroll_invert',
-                                      'touchpad_mouse_tap_disable', 'touchpad_mouse_accel'])
         cfg = {name: 0 for name in names}
         cfg.update(haptics_gain=1.0, audio_buffer_length=48, touchpad_mouse=2,
                    touchpad_mouse_speed=10, touchpad_mouse_scroll_speed=20,
                    touchpad_mouse_scroll_invert=1, touchpad_mouse_tap_disable=1,
-                   touchpad_mouse_accel=0)
-        self.assertEqual(tool.unpack_config(tool.pack_config(cfg)), cfg)
+                   touchpad_mouse_accel=0, led_brightness=3)
+        body = tool.pack_config(cfg)
+        self.assertEqual(body[25:32], bytes([2, 10, 20, 1, 1, 0, 3]))
+        self.assertEqual(tool.unpack_config(body), cfg)
         cfg['touchpad_mouse'] = 3
         with self.assertRaises(ValueError):
             tool.pack_config(cfg)

@@ -21,6 +21,7 @@
 #include "classic/sdp_client.h"
 #include "bluetooth_sdp.h"
 #include "config.h"
+#include "led_brightness.h"
 #include "status_gpio.h"
 #include "fake_ds5.h"
 #include "wake.h"
@@ -777,6 +778,7 @@ static void __not_in_flash_func(hci_packet_handler)(uint8_t packet_type, uint16_
 #if ENABLE_BATT_LED
             battery_led_on_disconnect();
 #endif
+            led_brightness_reset();
             printf("[HCI] Disconnected reason=0x%02X\n", reason);
             bt_data_callback(INTERRUPT, const_cast<uint8_t *>(state_init_data), sizeof(state_init_data));
             // gap_inquiry_start(30);
@@ -897,6 +899,7 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                     printf("Init DualSense\n");
 
                     init_feature();
+                    led_brightness_reset();
                     SetStateData state = {
                         .AllowAudioControl = 1,
                         .AllowLedColor = 1,
@@ -911,6 +914,7 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                         .LedGreen = 0xd7,
                         .LedBlue = 0x00,
                     };
+                    led_brightness_filter(state, get_config().led_brightness, true);
                     update_state(state);
 
                     // Re-arm controller mic streaming for the new link. The 0x32

@@ -20,6 +20,7 @@ enum : uint8_t {
     PICO_CMD_REBOOT_BOOTSEL = 0x04, // reboot into the ROM USB bootloader
 #endif
     PICO_CMD_SHORTCUT_LEARNING = 0x05, // buffer[1] != 0 starts the 5s learning window
+    PICO_CMD_UPDATE_CONFIG_V6 = 0x06,
 };
 
 void pico_cmd_set(uint8_t report_id, uint8_t const *buffer,uint16_t bufsize);
