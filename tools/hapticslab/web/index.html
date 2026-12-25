@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DS5 · Laboratorio háptico</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<script defer src="frecuencia.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="wrap top"><div class="brand"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M3 20H9L13 10L18 31L23 6L28 27L32 20H37"/></svg>DS5 <span>Haptics Lab</span></div><span class="local">Sesión local · 1.6</span></div></header>
+<main class="wrap">
+<h1>Compará la vibración del DualSense</h1>
+<div class="modebar" role="group" aria-label="Tipo de prueba">
+ <button id="deskMode" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M3 11h4l3-7 4 12 3-7 2 2h2"/></svg>Sobre la mesa<small>Acelerómetro</small></button>
+ <button id="handMode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-7 7-3 0-4.5-1.3-6-3l-4-6a1.8 1.8 0 0 1 3-2l2 2Z"/></svg>En la mano<small>Subjetiva</small></button>
+ <button id="freqMode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M5 14l4-5 4 4 7-9"/></svg>Frecuencia<small>Cable vs. H1</small></button>
+</div>
+<div id="freqIntro" hidden>
+ <p class="intro">Apoyá el mando en una superficie firme y dejá el cable flojo. Cada conexión lleva 9 bloques de 36 s. El primero comprueba ambos lados a 80 Hz.</p>
+ <div class="passes">
+  <div class="usb"><b>01 &nbsp; Cable USB</b><span id="usbCount"></span><div class="ticks" id="usbTicks"></div></div>
+  <div class="h1"><b>02 &nbsp; Dongle H1</b><span id="h1Count"></span><div class="ticks" id="h1Ticks"></div></div>
+ </div>
+</div>
+<p id="handIntro" class="intro" hidden>Agarrá el DualSense como si estuvieras jugando. Tenés 2 segundos para acomodarte antes del primer pulso. Mantené el mismo agarre y volumen para comparar.</p>
+<p id="deskIntro" class="intro">Usá el mismo mando sobre una superficie firme. Dejalo apoyado en la misma posición, con el cable flojo. No lo toques mientras vibra.</p>
+<ol id="steps">
+ <li id="usb"><b>01</b><div><strong>Cable USB</strong><small>Referencia directa</small></div><span></span></li>
+ <li id="stable"><b>02</b><div><strong>Dongle estable</strong><small>71546bd</small></div><span></span></li>
+ <li id="h1"><b>03</b><div><strong>Dongle H1</strong><small>71546bd-h1</small></div><span></span></li>
+</ol>
+<section id="panel">
+ <div class="overview"><div><div class="kicker"><span id="status" aria-live="polite">PREPARACIÓN</span><a id="view" href="#report" hidden>Ver tabla de resultados ↓</a></div>
+ <h2 id="headline">Conectá el mando por USB</h2>
+ <p id="guide"></p></div>
+ <div class="actions">
+ <button id="scan">Detectar mando</button><button id="start" hidden>Medir 36 s</button>
+ <button id="stop" hidden>Cancelar</button></div>
+ </div>
+ <div id="meter" hidden><progress max="36" value="0"></progress><div class="row"><span id="stage"></span><span id="clock"></span></div></div>
+ <div id="chooseAudio" hidden><label for="outputs">Salida de reproducción del mando</label> <select id="outputs"></select> <button id="useOutput">Comprobar salida</button></div>
+ <div id="defaultBox" hidden><p class="fine">Usá esta opción solo si Speakers · DualSense Wireless Controller figura como dispositivo predeterminado en Windows.</p><button class="secondary" id="defaultAudio">Comprobar salida predeterminada</button></div>
+ <div id="alert" role="alert" hidden></div>
+ <p class="note" id="next" aria-live="polite"></p>
+</section>
+<section id="handPanel" hidden>
+ <div class="row"><h2>¿Qué intensidad sentís?</h2><a class="button secondary" href="subjetiva.csv" download="DualSense-subjetiva.csv" id="handDownload" hidden>Descargar CSV</a></div>
+ <p class="ratingsHelp">Probá los seis bloques juntos o por separado. Después de cada prueba, puntuá el pulso más intenso de cada bloque. <b>0</b> significa que no lo sentiste y <b>5</b> que fue muy fuerte.</p>
+ <div id="blocks">
+  <div class="blockHeader"><span>Bloque</span><span>Reproducir</span><span class="usb">Cable</span><span class="stable">Estable</span><span class="h1">H1</span></div>
+ </div>
+ <p class="fine" id="rated" role="status"></p>
+</section>
+<section id="report" hidden>
+ <div class="row"><h2>Resultados</h2><a class="button" href="export" download="DualSense-mediciones.zip" id="download">Descargar mediciones</a></div>
+ <div class="legend" id="summary"></div>
+ <p class="fine">El bit LPF es una pista sobre el filtro háptico del mando. Su función exacta sigue sin confirmarse. Las versiones anteriores no lo registraban.</p>
+ <p id="verdict"></p>
+ <div class="tablewrap"><table><thead><tr><th>Prueba</th><th>Cable</th><th>Estable</th><th>H1</th><th>Más cerca del cable</th></tr></thead><tbody></tbody></table></div>
+ <p class="fine">Amplitud RMS de la frecuencia indicada en unidades del acelerómetro. Las barras comparten escala dentro de cada fila. El porcentaje compara la amplitud con el cable, sin indicar una mejora de calidad. El número junto a “pico” indica la amplitud del estímulo PCM de 16 bits.</p>
+ <details><summary>Cómo interpretar los resultados</summary>
+ <p>Cada tono se repite tres veces. Comparamos la mediana de su amplitud en los tres ejes con la del cable. Solo se destaca una versión si la diferencia entre los errores supera el margen de ruido y variación observado. Es un criterio práctico, sin significación estadística garantizada.</p>
+ <p>“Bajo el umbral” indica que el sensor no distingue la señal del ruido. “Variable” significa que las repeticiones difieren demasiado. “Sin datos” indica pocas muestras para el tono. Una fila sin evidencia suficiente no prueba que las versiones sean iguales.</p>
+ <p>El acelerómetro puede promediar las lecturas de forma distinta por USB y Bluetooth. La tabla muestra los datos sin compensar esa diferencia. No mide latencia absoluta, fuerza en la mano ni fidelidad de todas las texturas.</p>
+ </details>
+</section>
+<section id="freqReport" hidden>
+ <div class="row"><h2>Respuesta en frecuencia</h2><a class="button" id="freqDownload" href="frecuencia.zip" download="DualSense-frecuencia.zip">Descargar ZIP</a></div>
+ <p class="fine" id="freqSummary"></p>
+ <div class="row curveTools">
+  <div class="actions"><label>Lado <select id="freqSide"><option value="L">Izquierdo</option><option value="R">Derecho</option></select></label>
+   <label>Pico PCM <select id="freqPeak"><option>500</option><option>1600</option><option>4000</option><option selected>6000</option></select></label></div>
+  <div class="legend"><span class="usb">● Cable</span><span class="h1">◆ H1</span></div>
+ </div>
+ <svg id="curve" role="img" aria-label="Amplitud RMS según la frecuencia. Valores en la tabla." viewBox="0 0 800 230"></svg>
+ <div class="tablewrap"><table><thead><tr><th>Frecuencia</th><th>Cable</th><th>H1</th><th>H1 vs. cable</th></tr></thead><tbody id="freqRows"></tbody></table></div>
+ <p class="fine">Amplitud RMS en unidades del acelerómetro. Cada punto es la mediana de tres pulsos. Un porcentaje positivo indica una lectura mayor con H1. El promedio interno del sensor puede cambiar según la conexión. Los datos incompletos, variables o bajo el umbral quedan fuera de la curva y del cálculo porcentual.</p>
+ <div class="actions" id="repeatTools" hidden><label>Repetir un bloque <select id="freqRetry"></select></label><button id="retryBlock" class="secondary">Repetir · 36 s</button></div>
+</section>
+<details id="freqInstructions" hidden><summary>Cómo medir la respuesta en frecuencia</summary>
+ <p>Desconectá el dongle. Conectá el DualSense por cable, cerrá Steam, juegos y el configurador y activá la salida del mando. Detectá y medí los nueve bloques sin tocarlo. La prueba corta de mesa se guarda aparte.</p>
+ <p>Cuando veas <b>CABLE GUARDADO</b>, desconectá el extremo de la PC y dejá el cable flojo en el mando. Enlazalo con el dongle H1 (71546bd-h1) con ganancia 1,0. Conservá la posición, el volumen y los ajustes. Pulsá <b>Detectar mando</b> y medí H1.</p>
+ <p>Se guarda cada bloque terminado. Si se corta la conexión, volvé a detectar y retomá. El ZIP incluye las muestras y las 72 comparaciones de ambos lados y los cuatro picos, incluso las que no estés viendo.</p>
+</details>
+<details id="handInstructions" hidden><summary>Cómo comparar las sensaciones</summary>
+ <p>Podés empezar por cable o por dongle. Cerrá juegos, Steam, DSX y el configurador, desenchufá los auriculares y habilitá el audio del mando. Usá un solo DualSense y dejá la ganancia del dongle en 1,0.</p>
+ <p>Los primeros tres bloques suben de intensidad a 80 Hz. Los dos siguientes usan el mismo nivel de señal a distintas frecuencias. En el último, fijate si podés distinguir un golpe en la mano izquierda, otro en la derecha y el tercero en las dos.</p>
+ <p>Cuando termine, podés puntuar o repetir cualquier bloque. Se conserva tu puntuación hasta que la cambies. Tras cambiar la conexión, volvé a pulsar <b>Detectar mando</b> y reproducí los mismos bloques. Si te resulta incómodo, pulsá <b>Detener</b> o la tecla <b>Esc</b> con la pestaña activa.</p>
+ <p>Las puntuaciones reflejan lo que sentís. Un número más alto indica mayor intensidad percibida. La prueba en mano guarda su propio CSV y no usa el acelerómetro para evaluar el movimiento.</p>
+</details>
+<details id="instructions"><summary>Preparación y cambio de firmware</summary>
+ <p>Cerrá juegos, Steam, DSX y el configurador. Desconectá auriculares, cargadores y otros mandos. Habilitá la salida de audio del DualSense y el modo exclusivo en Windows. Conservá el mismo volumen y el mismo puerto USB. La app selecciona la salida del mando sin cambiar la predeterminada.</p>
+ <p><b>1. Cable.</b> Desenchufá el dongle y conectá el DualSense por USB. Detectá y medí.</p>
+ <p><b>2. Estable.</b> Desenchufá el cable del mando. Conectá el Pico 2 W manteniendo BOOTSEL y copiá solo el UF2 estable. Enlazá el mando y verificá que el dongle use ganancia 1,0. Si ya tiene esa versión, no necesitás volver a grabarla.</p>
+ <p><b>3. H1.</b> Repetí con el UF2 H1. Dejá idénticos ganancia, búfer, modo de paquetes y polling. Podés empezar por H1 después del cable si esa versión ya está instalada.</p>
+ <p>Antes de desenchufar, esperá el aviso de guardado en disco. Pulsá Detectar mando otra vez cuando Windows reconozca la siguiente conexión. Al abrir la app se recupera la última serie. Una prueba válida reemplaza la anterior de esa conexión. La herramienta no graba firmware ni cambia ajustes del dongle.</p>
+</details>
+<footer><span id="save">Guardado automático en esta PC</span><div class="actions"><button class="link" id="freqReset" hidden>Borrar barrido</button><button class="link" id="handReset" hidden>Borrar prueba subjetiva</button><button class="link" id="reset" hidden>Nueva serie</button><button id="quit" class="secondary">Cerrar aplicación</button></div></footer>
+</main>
+</body></html>
