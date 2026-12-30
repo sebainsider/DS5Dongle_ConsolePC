@@ -42,10 +42,11 @@ bool queue_try_remove(queue_t *q,void*dst){
 }
 bool available=false;
 int16_t frame[48*4];
+size_t frame_bytes=sizeof frame;
 bool tud_audio_available(){return available;}
 size_t tud_audio_read(void*dst,size_t n){
-    assert(n==sizeof frame && available);
-    memcpy(dst,frame,n); available=false; return n;
+    assert(n==sizeof frame && frame_bytes<=n && available);
+    memcpy(dst,frame,frame_bytes); available=false; return frame_bytes;
 }
 struct tu_fifo_t{};
 tu_fifo_t* tud_audio_get_ep_in_ff(){std::abort();}
@@ -58,11 +59,17 @@ void mic_elastic_write(int16_t*,int){std::abort();}
 void core1_entry(){}
 void multicore_launch_core1_with_stack(void(*)(),uint32_t*,size_t){}
 void update_mic_status();
+#ifndef TRANSITION_TEST
 bool bt_write(const uint8_t *p,uint16_t n){
     fwrite(&tick,4,1,stdout);fwrite(&n,2,1,stdout);
     fwrite(p,1,n,stdout);return true;
 }
 #include "audio.inc"
+// Also compile against the historical, untagged audio queues.
+template<class PCM, class Opus>
+void tag(PCM const& pcm, Opus& opus){
+    if constexpr(requires { opus.block=pcm.block; }) opus.block=pcm.block;
+}
 int main(int argc,char **argv){
     assert(argc==4);
     cfg.haptics_gain=std::stof(argv[1]);
@@ -72,11 +79,14 @@ int main(int argc,char **argv){
     while(fread(frame,sizeof(frame),1,stdin)==1){
         ++tick; available=true;
         audio_loop();
-        if(queue_try_remove(&audio_fifo,nullptr)){
+        audio_raw_element pcm{};
+        if(queue_try_remove(&audio_fifo,&pcm)){
             audio_spk_element dummy{};
+            tag(pcm,dummy);
             const bool ok=queue_try_add(&audio_spk_fifo,&dummy);
             assert(ok);
         }
         audio_loop(); // pump the queue before the next USB tick
     }
 }
+#endif

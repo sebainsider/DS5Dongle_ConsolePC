@@ -9,7 +9,11 @@ trap 'rm -rf "$out"' EXIT
 test "$(git -C "$src/lib/WDL" rev-parse HEAD)" = "$(git -C "$src" rev-parse "$base:lib/WDL")"
 git -C "$src" show "$base:src/audio.cpp" > "$out/base.cpp"
 git -C "$src" show "$base:src/wdl_resample.cpp" > "$out/wdl_resample.cpp"
-git -C "$src" show "$candidate:src/audio.cpp" > "$out/h1.cpp"
+if [[ "$candidate" == --worktree ]]; then
+    cp "$src/src/audio.cpp" "$out/h1.cpp"
+else
+    git -C "$src" show "$candidate:src/audio.cpp" > "$out/h1.cpp"
+fi
 flags=(-I"$src/src" -I"$src/lib/WDL/WDL" -DWDL_RESAMPLE_TYPE=float -O2 -std=c++20)
 g++ "${flags[@]}" -c "$out/wdl_resample.cpp" -o "$out/wdl.o"
 for version in base h1; do
