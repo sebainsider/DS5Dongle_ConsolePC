@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -23,7 +24,10 @@ class InputTimeoutTests(unittest.TestCase):
                 path.touch()
             exe = tmp / "test.exe"
             # Drop unused USB control handlers in main.cpp and their SDK dependencies.
-            subprocess.run(["g++", "-std=c++20", "-Wall", "-ffunction-sections", "-Wl,--gc-sections",
+            # MinGW still resolves references in discarded sections. Have GCC
+            # remove unreachable callbacks in this single translation unit.
+            flags = ["-O1", "-fwhole-program"] if sys.platform == "win32" else []
+            subprocess.run(["g++", "-std=c++20", "-Wall", *flags, "-ffunction-sections", "-Wl,--gc-sections",
                             "-I", str(tmp), "-I", str(ROOT / "src"),
                             str(ROOT / "tests" / source), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True, timeout=5)

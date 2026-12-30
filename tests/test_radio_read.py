@@ -5,8 +5,10 @@ python3 tests/test_radio_read.py (requires g++ on PATH).
 """
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
+import warnings
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,10 +48,19 @@ class RadioReadTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 # Some are included inside extern "C".
                 path.write_text('#pragma once\nextern "C++" {\n#include "platform.h"\n}\n')
-            exe = root / "test"
+            exe = root / "test.exe"
+            sanitize = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
+            if sys.platform == "win32":
+                # Some MinGW builds ship neither runtime. Keep the full chip
+                # model and make the missing instrumentation visible.
+                for lib in ("libasan.a", "libubsan.a"):
+                    path = subprocess.check_output(["g++", "-print-file-name=" + lib], text=True).strip()
+                    if not Path(path).is_file():
+                        warnings.warn(f"{lib} unavailable, running the chip model without ASan/UBSan")
+                        sanitize = []
+                        break
             built = subprocess.run(
-                ["g++", "-std=c++20", "-g", "-O1", "-Wall", "-Wextra", "-fsanitize=address,undefined",
-                 "-fno-sanitize-recover=all", "-I", str(root),
+                ["g++", "-std=c++20", "-g", "-O1", "-Wall", "-Wextra", *sanitize, "-I", str(root),
                  "-I", str(ROOT / "src"), str(ROOT / "src/radio_read.cpp"), str(ROOT / "tests/radio_read_test.cpp"),
                  "-o", str(exe)], capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr[-4000:])

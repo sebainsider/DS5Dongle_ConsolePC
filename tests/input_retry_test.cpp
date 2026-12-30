@@ -25,6 +25,9 @@ static uint64_t now = 0xFFFFFF00; // also cross the microsecond counter wrap
 static bool ready;
 static unsigned pass;
 static std::vector<bool> attempts;
+static bool suspended;
+static unsigned resets, restores;
+static void check_playback();
 
 uint32_t time_us_32() { return now; }
 uint64_t time_us_64() { return now; }
@@ -33,27 +36,33 @@ uint32_t to_ms_since_boot(uint64_t t) { return t / 1000; }
 void bt_register_data_callback(bt_data_callback_t cb) { receive = cb; }
 bool bt_is_connected() { return true; }
 bool tud_mounted() { return true; }
-bool tud_suspended() { return false; }
-void bt_restore_speaker() { std::abort(); } // No playback in these trials.
+bool tud_suspended() { return suspended; }
+void audio_reset_output() { ++resets; }
+void set_mic_active(bool) { std::abort(); }
 bool tud_hid_ready() { return ready; }
 
 bool tud_hid_report(uint8_t id, const void *data, uint16_t size) {
     assert(ready && id == 1 && size == sizeof(USBGetStateData));
     attempts.push_back(static_cast<const USBGetStateData *>(data)->ButtonCross);
-    if (trials[trial].reject_first && attempts.size() == 1) return false;
+    if (trial < std::size(trials) && trials[trial].reject_first && attempts.size() == 1) return false;
     ready = false;
     return true;
+}
+
+static void send_press(bool headphones = false) {
+    USBGetStateData press{};
+    release_inputs(press);
+    press.ButtonCross = 1;
+    press.PluggedHeadphones = headphones;
+    uint8_t packet[3 + sizeof(press)] = {0xa1, 0x31, 1};
+    memcpy(packet + 3, &press, sizeof(press));
+    receive(INTERRUPT, packet, sizeof(packet));
 }
 
 void cyw43_arch_poll() {
     if (pass != 0) return;
     ready = false;
-    USBGetStateData press{};
-    release_inputs(press);
-    press.ButtonCross = 1;
-    uint8_t packet[3 + sizeof(press)] = {0xa1, 0x31, 1};
-    memcpy(packet + 3, &press, sizeof(press));
-    receive(INTERRUPT, packet, sizeof(packet));
+    send_press();
     assert(attempts.empty());
 }
 
@@ -78,7 +87,10 @@ void bt_inquiring_led() {
     }
     if (++pass < 3) return;
     assert(attempts.size() == (trials[trial].reject_first ? 2u : 1u));
-    if (++trial == std::size(trials)) std::exit(0);
+    if (++trial == std::size(trials)) {
+        check_playback();
+        std::exit(0);
+    }
     pass = 0;
     attempts.clear();
 }
@@ -125,3 +137,42 @@ void button_remap_apply(USBGetStateData &, uint32_t) {}
 void button_remap_reset() {}
 
 #include "main.cpp"
+
+void bt_restore_speaker() {
+    // A usable Real Time endpoint must be armed before the volume command.
+    assert(trial == std::size(trials) && attempts.size() == 1 && attempts.front());
+    speaker_restore.restore(0, false, [](const SetStateData &state) {
+        assert(state.AllowSpeakerVolume && state.VolumeSpeaker == 100);
+        ++restores;
+        return true;
+    });
+}
+
+static void check_playback() {
+    const uint8_t peer[6]{1, 2, 3, 4, 5, 6};
+    speaker_restore.connected(peer, false);
+    const auto input = [](bool headphones, unsigned expected) {
+        attempts.clear();
+        ready = true;
+        send_press(headphones);
+        assert(attempts.size() == 1 && attempts.front());
+        assert(restores == expected);
+    };
+    const tusb_control_request_t open{1, 1}, close{1, 0};
+    input(false, 0); // playback closed
+    assert(tud_audio_set_itf_cb(0, &open));
+    input(true, 0); // auto route to headphones
+    suspended = true;
+    send_press(); // endpoint still busy, do not restore while suspended
+    assert(restores == 0);
+    suspended = false;
+    input(false, 1);
+    input(false, 1); // no duplicate
+    assert(tud_audio_set_itf_cb(0, &open)); // host reselects the same alternate setting
+    input(false, 2);
+    speaker_restore.disconnected();
+    speaker_restore.connected(peer, false);
+    input(false, 3);
+    assert(tud_audio_set_itf_cb(0, &close));
+    assert(!spk_active && resets == 3);
+}
