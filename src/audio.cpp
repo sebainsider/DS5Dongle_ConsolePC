@@ -248,17 +248,17 @@ static uint64_t last_pcm_us;
 static int8_t haptic_buf[SAMPLE_SIZE];
 static struct {
     uint8_t haptics[2 * SAMPLE_SIZE];
+#if !DISABLE_SPEAKER_PROC
     uint8_t speaker[2 * SPEAKER_OPUS_SIZE];
+#endif
     uint32_t first_block;
     uint8_t count, target;
     uint8_t wanted, ready; // one bit per half of the packet
 } pending;
 
-#if !DISABLE_SPEAKER_PROC
 // Prepared once by core 1 before publishing its first result through the FIFO.
 static uint8_t opus_silence[SPEAKER_OPUS_SIZE];
 static bool silence_valid;
-#endif
 
 void audio_reset_output() {
     // USB callbacks can run before audio_init in the serial build.
@@ -413,7 +413,7 @@ void __not_in_flash_func(audio_loop)() {
 
     WDL_ResampleSample *in_buf;
     const int nframes = resampler.ResamplePrepare(frames, OUTPUT_CHANNELS, &in_buf);
-    // Finish the previous packet BEFORE publishing a new job. A fast
+    // Finish the previous packet before publishing a new job. A fast
     // encoder must not have its result consumed by the old packet.
     if (usb_phase + nframes >= USB_BLOCK && pending.count && pending.count == pending.target) {
         audio_bt_task(true);
@@ -515,15 +515,15 @@ static bool __not_in_flash_func(encode_speaker)(uint8_t *dest) {
 
 static bool init_speaker() {
     int error = 0;
-    encoder = opus_encoder_create(48000, 2,OPUS_APPLICATION_RESTRICTED_CELT, &error);
+    encoder = opus_encoder_create(48000, 2, OPUS_APPLICATION_RESTRICTED_CELT, &error);
     if (error != 0) {
         printf("[Audio] OpusEncoder create failed\n");
         return false;
     }
-    opus_encoder_ctl(encoder,OPUS_SET_EXPERT_FRAME_DURATION(OPUS_FRAMESIZE_10_MS));
-    opus_encoder_ctl(encoder,OPUS_SET_BITRATE(200 * 8 * 100));
-    opus_encoder_ctl(encoder,OPUS_SET_VBR(false));
-    opus_encoder_ctl(encoder,OPUS_SET_COMPLEXITY(0)); // max 4
+    opus_encoder_ctl(encoder, OPUS_SET_EXPERT_FRAME_DURATION(OPUS_FRAMESIZE_10_MS));
+    opus_encoder_ctl(encoder, OPUS_SET_BITRATE(SPEAKER_OPUS_SIZE * 8 * 100));
+    opus_encoder_ctl(encoder, OPUS_SET_VBR(false));
+    opus_encoder_ctl(encoder, OPUS_SET_COMPLEXITY(0)); // max 4
     // A real constant-rate 10 ms Opus packet, not a zeroed encoded buffer.
     silence_valid = encode_speaker(opus_silence); // speaker_pcm is initially silent
     opus_encoder_ctl(encoder, OPUS_RESET_STATE);

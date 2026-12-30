@@ -1,5 +1,5 @@
 //
-// Replaces the SDK's cyw43_btbus_read() with --wrap (see CMakeLists.txt).
+// Wrap the SDK's cyw43_btbus_read() and cybt_mem_write_idx() (see CMakeLists.txt).
 //
 // The SDK reads a packet from the ring in the radio chip in two parts, asks for the ring
 // pointers before both, and moves the bus window to the ring and back around every access.
@@ -28,6 +28,8 @@ extern struct {
 } buf_info;
 
 int __wrap_cyw43_btbus_read(uint8_t *buf, uint32_t max_buf_size, uint32_t *size);
+cybt_result_t __real_cybt_mem_write_idx(cybt_addr_idx_t, uint32_t, const uint8_t *, uint32_t);
+cybt_result_t __wrap_cybt_mem_write_idx(cybt_addr_idx_t, uint32_t, const uint8_t *, uint32_t);
 void __real_cyw43_bluetooth_hci_process();
 void __wrap_cyw43_bluetooth_hci_process();
 }
@@ -48,9 +50,9 @@ constexpr uint32_t CHIPCOMMON = 0x18000000;
 constexpr int AWAKE_ATTEMPTS = 300;
 constexpr int READ_ATTEMPTS = 8;
 
-// The ring was empty after the last packet, so the read that ends the SDK's loop
-// needs no bus transfer.
-bool known_empty = false;
+// The SDK calls read again after dispatching the packet. Save the
+// acknowledged read position for that call. RING_SIZE is not a position.
+uint32_t check_out = RING_SIZE;
 
 cyw43_int_t *bus() {
     return reinterpret_cast<cyw43_int_t *>(&cyw43_state.cyw43_ll);
@@ -109,11 +111,43 @@ void __not_in_flash_func(wait_awake)() {
 
 } // namespace
 
+// A speaker report takes nine blocking writes. Keep the bus window
+// across the blocks of one contiguous span. The SDK still owns ring
+// space, wrap, padding, the write pointer and the interrupt.
+cybt_result_t __not_in_flash_func(__wrap_cybt_mem_write_idx)(
+        cybt_addr_idx_t idx, uint32_t offset, const uint8_t *data, uint32_t len) {
+    if (idx != H2B_BUF_ADDR_IDX || offset >= RING_SIZE || len == 0 || len > RING_SIZE - offset ||
+        data == nullptr || (reinterpret_cast<uintptr_t>(data) & 3u)) return CYBT_ERR_BADARG;
+    if (len <= CYW43_BUS_MAX_BLOCK_SIZE)
+        return __real_cybt_mem_write_idx(idx, offset, data, len);
+
+    uint32_t addr = buf_info.host2bt_buf_addr + offset;
+    for (uint32_t done = 0; done < len;) {
+        // Match cybt_mem_write's 4 KiB pages. This also splits at 32 KiB windows.
+        const uint32_t part = std::min({len - done, uint32_t{CYW43_BUS_MAX_BLOCK_SIZE},
+                                        0x1000u - (addr & 0xfffu)});
+        set_window(addr);
+        if (cyw43_write_bytes(bus(), BACKPLANE_FUNCTION, (addr & WINDOW_MASK) | ACCESS_32_BIT,
+                              part, data + done) != 0) {
+            // The caller advances the pointer even on error. Retry the
+            // entire unpublished span through the SDK before returning.
+            set_window(CHIPCOMMON);
+            return __real_cybt_mem_write_idx(idx, offset, data, len);
+        }
+        addr += part;
+        done += part;
+    }
+    set_window(CHIPCOMMON);
+    return CYBT_SUCCESS;
+}
+
 int __not_in_flash_func(__wrap_cyw43_btbus_read)(uint8_t *buf, uint32_t max_buf_size, uint32_t *size) {
     *size = 0;
-    if (known_empty) {
-        known_empty = false;
-        return 0;
+    if (check_out != RING_SIZE) {
+        const bool empty = read_pointers().in == check_out;
+        check_out = RING_SIZE;
+        set_window(CHIPCOMMON);
+        if (empty) return 0;
     }
     wait_awake();
     Ring ring = read_pointers();
@@ -166,9 +200,9 @@ int __not_in_flash_func(__wrap_cyw43_btbus_read)(uint8_t *buf, uint32_t max_buf_
     set_window(CHIPCOMMON);
     cybt_toggle_bt_intr();
 
-    // After the toggle: a packet that arrives later raises a new interrupt.
-    known_empty = read_pointers().in == out;
-    set_window(CHIPCOMMON);
+    // Still check for arrivals after the toggle, but let the input
+    // callback submit to USB before doing that last round trip.
+    check_out = out;
     *size = HEADER_SIZE + length;
     return 0;
 }
@@ -176,6 +210,6 @@ int __not_in_flash_func(__wrap_cyw43_btbus_read)(uint8_t *buf, uint32_t max_buf_
 void __not_in_flash_func(__wrap_cyw43_bluetooth_hci_process)() {
     // A packet handler that polls while it waits runs this loop nested, with new packets in
     // the ring. It must not trust what the outer read has found.
-    known_empty = false;
+    check_out = RING_SIZE;
     __real_cyw43_bluetooth_hci_process();
 }
