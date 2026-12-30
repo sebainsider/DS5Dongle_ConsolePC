@@ -32,6 +32,9 @@ uint64_t get_absolute_time() { return now; }
 uint32_t to_ms_since_boot(uint64_t t) { return t / 1000; }
 void bt_register_data_callback(bt_data_callback_t cb) { receive = cb; }
 bool bt_is_connected() { return true; }
+bool tud_mounted() { return true; }
+bool tud_suspended() { return false; }
+void bt_restore_speaker() { std::abort(); } // No playback in these trials.
 bool tud_hid_ready() { return ready; }
 
 bool tud_hid_report(uint8_t id, const void *data, uint16_t size) {
