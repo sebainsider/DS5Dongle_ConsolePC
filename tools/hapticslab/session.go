@@ -105,6 +105,7 @@ func restoreApp(d driver, dir string) (*app, error) {
 	}
 	a.state.Hand = restoreHand(dir)
 	a.state.Sweep = loadSweep(dir)
+	a.state.Continuity = loadContinuity(dir)
 	path := filepath.Join(dir, sessionName)
 	saved, err := readSession(path)
 	if os.IsNotExist(err) {

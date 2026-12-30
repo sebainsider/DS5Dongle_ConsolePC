@@ -14,7 +14,7 @@ import (
 
 func showError(msg string) {
 	text, _ := windows.UTF16PtrFromString(msg)
-	title, _ := windows.UTF16PtrFromString("DS5 Haptics Lab 1.6")
+	title, _ := windows.UTF16PtrFromString("DS5 Haptics Lab 1.7")
 	windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), 0x10)
 }
 

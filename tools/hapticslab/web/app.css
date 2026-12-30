@@ -14,8 +14,8 @@ progress{width:100%;height:13px;accent-color:#057565;margin:16px 0 2px}#meter{fo
 .tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}th{text-align:left;background:#f2f6fa;color:#43566b}th,td{border-bottom:1px solid #e4ebf2;padding:10px;white-space:nowrap}td:not(:first-child):not(:last-child){min-width:115px;color:var(--ink)}td:last-child{font-weight:550}td progress{display:block;height:6px;margin:4px 0 0;accent-color:var(--ink)}td i{color:#657384;font-style:normal;font-size:13px}.fine{font-size:13px;margin:12px 0 18px}summary{font-weight:600;cursor:pointer}details p{font-size:14px;margin-top:10px}
 footer{margin:12px 0 26px;font-size:13px}.link{background:transparent;color:#17469b;font-size:14px;padding:6px 0}
 @media(max-width:780px){ol{grid-template-columns:1fr;gap:6px}li{padding:9px 14px;border-top-width:1px;border-left:4px solid var(--ink)}li small{display:inline-block;margin-left:8px}li:not(.done):not(.active){border-color:#d8e1e9}section,#instructions{padding:18px}.actions{justify-content:start}.top{min-height:58px}.local{font-size:12px}}
-.modebar{display:inline-flex;gap:4px;padding:4px;border-radius:12px;background:#e1e9f0;margin:9px 0 16px}
-.modebar button{display:flex;align-items:center;justify-content:center;gap:8px;padding:9px 14px;color:#365068;background:transparent}
+.modebar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;border-radius:12px;background:#e1e9f0;margin:9px 0 16px}
+.modebar button{display:flex;align-items:center;justify-content:center;gap:8px;padding:9px 5px;color:#365068;background:transparent}
 .modebar button[aria-pressed=true]{background:#fff;box-shadow:0 1px 4px #1d314922;color:#114b9b}
 .modebar button svg{width:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .modebar small{font-weight:500;color:#43596a;border-left:1px solid #c8d6e3;padding-left:9px}
@@ -68,3 +68,40 @@ footer{margin:12px 0 26px;font-size:13px}.link{background:transparent;color:#174
 #freqDownload{background:#006c5e}
 @media(max-width:800px){.passes{grid-template-columns:1fr;gap:9px}.passes>div{padding:11px 14px}.modebar{max-width:100%}.modebar button{flex-wrap:wrap;min-width:0}.modebar small{width:100%;padding:0;border:0}}
 @media(max-width:540px){.modebar button svg{display:none}.modebar button{font-size:13px}.modebar small{font-size:11px}#freqReport{padding:14px}#freqReport td,#freqReport th{font-size:12px;padding:7px 5px}.curveTools{gap:8px}}
+
+/* Continuidad */
+.firmwares,#continuityEvents{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.firmwares{margin:18px 0 16px}
+.firmwares li{padding:13px 18px;flex-wrap:wrap;gap:4px 12px}
+.firmwares small{display:inline-block;margin-left:9px}
+#baseCard,.comparison tr>:nth-child(2){--ink:var(--usb)}
+#h2Card,.comparison tr>:nth-child(3){--ink:var(--h1)}
+#continuityInstructions{background:white;border:1px solid #d8e1e9;border-radius:15px;padding:18px 24px;margin-bottom:16px}
+#continuityDownload,#switchContinuity{background:#006c5e}
+#continuityReport td,#continuityReport th{min-width:0;white-space:normal}
+.comparison tr>:not(:first-child){color:var(--ink);width:24%;text-align:right}
+.comparison tbody th{font-weight:500;background:white}
+.comparison tbody td{font-weight:620}
+.comparison tbody tr:nth-child(3)>*{background:#eef5fa;font-weight:700}
+#continuityEvents h3{font-size:16px;margin:16px 0 6px}
+#continuityEvents p{font-size:13px;margin:5px 0;overflow-wrap:anywhere}
+#continuityEvents table{margin-top:10px;font-size:13px}
+#continuityEvents td{font-weight:400}
+#continuityEvents .discarded{color:#90431c}
+#guide{overflow-wrap:anywhere}
+@media(max-width:1060px){
+ .modebar button{flex-wrap:wrap;gap:3px 7px}
+ .modebar small{width:100%;border:0;padding:0}
+ #continuityEvents{grid-template-columns:1fr}
+}
+@media(max-width:780px){
+ .modebar{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .firmwares{gap:7px;grid-template-columns:1fr}
+ .firmwares li{padding:9px 13px}
+ #continuityReport,#continuityInstructions{padding:16px}
+}
+@media(max-width:540px){
+ #continuityReport table,#continuityEvents table{font-size:12px}
+ #continuityReport td,#continuityReport th{padding:8px 4px}
+ #continuityReport .comparison tr>:not(:first-child){width:27%}
+}

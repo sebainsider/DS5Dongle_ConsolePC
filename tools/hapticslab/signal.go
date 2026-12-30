@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 )
 
 const (
@@ -29,14 +30,16 @@ var tones = [...]tone{
 }
 
 type device struct {
-	Model, Version, Audio string
-	Endpoint              string `json:",omitempty"`
-	Options               string `json:",omitempty"`
-	Gain                  float64
-	Poll, Buffer, Packet  int
+	Model, Version, Audio    string
+	Endpoint                 string `json:",omitempty"`
+	Options                  string `json:",omitempty"`
+	Gain                     float64
+	Poll, Buffer, Packet     int
+	Speaker, Mic, LockVolume int
+	SpeakerGain              float64
 }
 type sample struct {
-	T    float64 // seconds since IAudioClient.Start, monotonic host clock
+	T    float64 // seconds since the capture began, monotonic host clock
 	Tick uint32  // controller clock, 3 MHz
 	XYZ  [3]int16
 	// Tentative HapticLowPassFilter status. Missing in pre-1.6 recordings.
@@ -57,12 +60,41 @@ func decode(buf []byte) (sample, bool) {
 	s.LPF = &bit
 	return s, true
 }
+
+// The bridge and the wired controller share Sony's VID/PID. A response to
+// either bridge report rules out the cable fallback, even if the other fails.
+func identifyDevice(feature func(byte) []byte, confirmCable func() error) (device, error) {
+	version, config := feature(0xf8), feature(0xf7)
+	if version == nil && config == nil {
+		if err := confirmCable(); err != nil {
+			return device{}, err
+		}
+		return device{Version: "USB"}, nil
+	}
+	if len(version) < 2 || version[0] != 0xf8 || version[1] == 0 {
+		return device{}, errors.New("No pude leer la versión del dongle. Cerrá el configurador y reconectalo.")
+	}
+	v := strings.TrimRight(string(version[1:]), "\x00")
+	switch v {
+	case "71546bd", "71546bd-h1", "64564a4", "64564a4-h2":
+		return parseSettings(v, config)
+	default:
+		return device{}, fmt.Errorf("El firmware %q del dongle no es compatible con esta versión de Haptics Lab.", v)
+	}
+}
+
 func parseSettings(v string, b []byte) (device, error) {
 	if len(b) < 24 || b[0] != 0xf7 || b[1] != 5 {
 		return device{}, errors.New("No se pudo leer el protocolo v5 del dongle. Reconectalo y cerrá el configurador.")
 	}
-	d := device{Version: v, Gain: float64(math.Float32frombits(binary.LittleEndian.Uint32(b[2:]))), Poll: int(b[11]), Buffer: int(b[12]), Packet: int(b[23])}
-	if !(d.Gain >= 1 && d.Gain <= 2) || d.Poll > 3 || d.Buffer < 16 || d.Buffer > 128 || d.Packet > 1 {
+	// Packed Config_body in src/config.h starts immediately after ID 0xf7.
+	d := device{
+		Version: v, Gain: float64(math.Float32frombits(binary.LittleEndian.Uint32(b[2:]))),
+		SpeakerGain: float64(b[8]), Poll: int(b[11]), Buffer: int(b[12]),
+		Mic: int(b[16]), Speaker: int(b[17]), LockVolume: int(b[20]), Packet: int(b[23]),
+	}
+	if !(d.Gain >= 1 && d.Gain <= 2) || d.Poll > 3 || d.Buffer < 16 || d.Buffer > 128 || d.Packet > 1 ||
+		d.SpeakerGain > 7 || d.Mic > 3 || d.Speaker > 3 || d.LockVolume > 2 {
 		return device{}, errors.New("Configuración del dongle inválida. Revisá los ajustes de audio.")
 	}
 	return d, nil
@@ -166,14 +198,32 @@ func fit(a []sample, hz int) (amp, errFloor float64, ok bool) {
 	if span < .52 || span > .72 || (n-1)/span < 2.15*float64(hz) {
 		return
 	}
+	for j := 1; j < len(a); j++ {
+		if a[j].Tick-a[j-1].Tick > 120000 {
+			return
+		}
+	}
+	f, ok := fitTone(a, hz, a[0].Tick)
+	return f.amp, f.floor, ok
+}
+
+type toneFit struct {
+	amp, floor float64
+	axis       [3]complex128
+}
+
+// The legacy bench and the continuity test use the same sinusoidal model.
+// A common time origin keeps phase comparable across disjoint windows.
+func fitTone(a []sample, hz int, origin uint32) (f toneFit, ok bool) {
+	if len(a) < 6 {
+		return
+	}
+	n := float64(len(a))
 	mean, noise := moment(a)
 	var c, s, cc, ss, cs float64
 	var xc, xs [3]float64
-	for j, p := range a {
-		if j > 0 && p.Tick-a[j-1].Tick > 120000 {
-			return
-		}
-		v, u := math.Sincos(2 * math.Pi * float64(hz) * float64(p.Tick-a[0].Tick) / 3e6)
+	for _, p := range a {
+		v, u := math.Sincos(2 * math.Pi * float64(hz) * float64(p.Tick-origin) / 3e6)
 		c += u
 		s += v
 		cc += u * u
@@ -196,10 +246,13 @@ func fit(a []sample, hz int) (amp, errFloor float64, ok bool) {
 	for k := range xc {
 		ac := (xc[k]*ss - xs[k]*cs) / det
 		as := (xs[k]*cc - xc[k]*cs) / det
+		f.axis[k] = complex(ac, -as)
 		energy += (ac*ac + as*as) / 2
 		explained += (ac*xc[k] + as*xs[k]) / n
 	}
-	return math.Sqrt(energy), 4 * math.Sqrt(math.Max(0, noise*noise-explained)/n), true
+	f.amp = math.Sqrt(energy)
+	f.floor = 4 * math.Sqrt(math.Max(0, noise*noise-explained)/n)
+	return f, true
 }
 func analyse(d device, raw []sample) (result, error) {
 	return analyseTrain(d, raw, tones, true)

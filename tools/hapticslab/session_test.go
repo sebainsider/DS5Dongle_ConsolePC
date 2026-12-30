@@ -132,6 +132,9 @@ func TestDeviceHelper(t *testing.T) {
 			info.Poll = 1
 			info.Packet = 1
 		}
+		if _, ok := continuityVersions[mode]; ok {
+			info = continuityDevice(mode)
+		}
 		if e := check(info); e != nil {
 			return info, nil, e
 		}
@@ -141,6 +144,13 @@ func TestDeviceHelper(t *testing.T) {
 		update(3)
 		if mode == "crash-capture" {
 			os.Exit(30)
+		}
+		if op == continuityOp {
+			if os.Getenv("DS5_UI_TEST") == "1" {
+				update(19)
+				time.Sleep(900 * time.Millisecond)
+			}
+			return info, simulatedContinuity(500, mode == "base", mode == "base", 1), nil
 		}
 		if hz := op.frequency(); hz != 0 {
 			if os.Getenv("DS5_UI_TEST") == "1" {

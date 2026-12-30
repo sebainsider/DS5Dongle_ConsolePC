@@ -139,7 +139,8 @@ function paintDesk(s){
   }
   report(s);
 }
-let inHand=false,current=null,stopQueued=false;
+let activeMode='continuidad',current=null,stopQueued=false;
+const modeButtons={continuidad:'continuityMode',mesa:'deskMode',mano:'handMode',frecuencia:'freqMode'};
 const scoreLabel=v=>v+' / 5';
 function createBlocks(patterns){
   patterns.forEach(p=>{
@@ -239,40 +240,61 @@ function paintHand(s){
 function paint(s){
   if(!current){
     createBlocks(s.Patterns);
-    inSweep=location.hash==='#frecuencia'||(!location.hash&&sweepCount(s)>0);
-    inHand=!inSweep&&(location.hash==='#mano'||(!location.hash&&!s.Results.usb&&Object.keys(s.Hand.Runs).length>0));
+    const hash=location.hash.slice(1);
+    if(Object.hasOwn(modeButtons,hash))activeMode=hash;
+    else if(hash==='report')activeMode='mesa';
   }
   current=s;
+  if(s.Busy&&s.Busy!=='scan'){
+    const action=s.Busy.split('/')[0];
+    activeMode=action==='feel'?'mano':action==='sweep'?'frecuencia':action==='continuity'?'continuidad':'mesa';
+  }
+  selected=slots[versions.indexOf(s.Found?.Version)];
+  unsaved=s.Unsaved||s.Hand.Unsaved||s.Continuity.Unsaved;
+  $('quit').disabled=!!s.Busy;
+  for(const [mode,id] of Object.entries(modeButtons)){
+    $(id).disabled=!!s.Busy;
+    $(id).setAttribute('aria-pressed',String(mode===activeMode));
+  }
+  const continuous=activeMode==='continuidad',sweep=activeMode==='frecuencia';
+  const hand=activeMode==='mano',desk=activeMode==='mesa';
+  $('continuityIntro').hidden=$('continuityInstructions').hidden=!continuous;
+  $('freqIntro').hidden=$('freqInstructions').hidden=!sweep;
+  $('handIntro').hidden=$('handPanel').hidden=$('handInstructions').hidden=!hand;
+  $('deskIntro').hidden=$('steps').hidden=$('instructions').hidden=!desk;
+  if(!continuous)$('continuityReport').hidden=$('continuityReset').hidden=true;
+  if(!sweep)$('freqReport').hidden=$('freqReset').hidden=true;
+  if(!hand)$('handReset').hidden=true;
+  if(!desk)$('report').hidden=$('view').hidden=$('reset').hidden=true;
   $('defaultBox').hidden=!!s.Busy||!!s.Found;
   const choices=s.AudioChoices||[];
   $('chooseAudio').hidden=!choices.length;
   $('outputs').replaceChildren(new Option('Elegí una salida…',''));
   choices.forEach((c,i)=>$('outputs').add(new Option(c.Name+' · '+(i+1),String(i))));
   $('useOutput').disabled=true;
-  if(s.Busy&&s.Busy!=='scan'){inHand=s.Busy.startsWith('feel/');inSweep=s.Busy.startsWith('sweep/')}
-  selected=slots[versions.indexOf(s.Found?.Version)];
-  unsaved=s.Unsaved||s.Hand.Unsaved;
-  $('quit').disabled=$('freqMode').disabled=$('handMode').disabled=$('deskMode').disabled=!!s.Busy;
-  $('handMode').setAttribute('aria-pressed',String(inHand));
-  $('deskMode').setAttribute('aria-pressed',String(!inHand&&!inSweep));
-  $('freqMode').setAttribute('aria-pressed',String(inSweep));
-  $('freqIntro').hidden=$('freqInstructions').hidden=!inSweep;
-  if(!inSweep){$('freqReport').hidden=$('freqReset').hidden=true}
-  $('handIntro').hidden=$('handPanel').hidden=$('handInstructions').hidden=!inHand;
-  $('deskIntro').hidden=$('steps').hidden=$('instructions').hidden=inHand||inSweep;
-  if(inSweep)paintSweep(s);
-  else if(inHand)paintHand(s);
+  if(continuous)paintContinuity(s);
+  else if(sweep)paintSweep(s);
+  else if(hand)paintHand(s);
   else{
-    $('handReset').hidden=true;
     $('stop').textContent='Cancelar';
     document.querySelector('#meter progress').max=s.Total;
     paintDesk(s);
   }
+  const redirect=!continuous&&!s.Busy&&s.Found&&s.Continuity.Slot;
+  $('switchContinuity').hidden=!redirect;
+  if(redirect){
+    $('scan').className='secondary';
+    $('defaultBox').hidden=true;
+    $('status').textContent='DONGLE DETECTADO';
+    $('headline').textContent=s.Found.Model+' · '+s.Found.Version;
+    $('guide').textContent='Este firmware se mide en Continuidad. Las pruebas de cable, estable y H1 se conservan por separado.';
+    $('next').textContent='';
+  }
 }
-function mode(hand,sweep=false){
-  if(!current||current.Busy||closed||pending)return;
-  inHand=hand; inSweep=sweep;
-  history.replaceState(null,'',sweep?'#frecuencia':hand?'#mano':'#mesa');
+function mode(next){
+  if(!Object.hasOwn(modeButtons,next)||!current||current.Busy||closed||pending)return;
+  activeMode=next;
+  history.replaceState(null,'','#'+next);
   paint(current);
 }
 function stopTest(){
@@ -280,13 +302,14 @@ function stopTest(){
   run('stop');
 }
 wireSweep();
-$('handMode').onclick=()=>mode(true);
-$('deskMode').onclick=()=>mode(false);
+wireContinuity();
+window.addEventListener('hashchange',()=>mode(location.hash.slice(1)));
+for(const [name,id] of Object.entries(modeButtons))$(id).onclick=()=>mode(name);
 $('handReset').onclick=()=>{
   if(confirm('¿Borrar solo las pruebas en mano y sus puntuaciones? Se conservan las mediciones de la mesa.'))run('reset-hand');
 };
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&(inHand||inSweep)&&current?.Busy&&current.Busy!=='scan')stopTest();
+  if(e.key==='Escape'&&activeMode!=='mesa'&&current?.Busy&&current.Busy!=='scan')stopTest();
 });
 
 function warn(msg){$('alert').textContent=msg;$('alert').hidden=false}
@@ -314,25 +337,28 @@ async function run(action){
     if(!res.ok)throw Error('Offline');
     const s=await res.json();
     paint(s);poll=!!s.Busy;
-  }catch(e){if(current)paint(current);warn('No se pudo leer la sesión local. Abrí de nuevo DS5-Haptics-Lab-1.6.exe y usá la pestaña nueva para recuperar lo guardado.')}
+  }catch(e){if(current)paint(current);warn('No se pudo leer la sesión local. Abrí de nuevo DS5-Haptics-Lab-1.7.exe y usá la pestaña nueva para recuperar lo guardado.')}
   finally{
     pending=false;
     const stop=stopQueued;stopQueued=false;
     if(stop&&poll)run('stop');
-    else if(poll)timer=setTimeout(()=>run(),inHand?125:350);
+    else if(poll)timer=setTimeout(()=>run(),activeMode==='mano'?125:350);
   }
 }
 $('quit').onclick=()=>{
   if(!unsaved||confirm('Hay datos sin guardar. Descargá los datos del modo correspondiente antes de salir. ¿Cerrar de todos modos?'))run('quit');
 };
 setInterval(()=>{
-  if(!closed&&!document.hidden)fetch('ping',{cache:'no-store'}).catch(()=>warn('Se interrumpió la sesión. Volvé a abrir DS5-Haptics-Lab-1.6.exe.'));
+  if(!closed&&!document.hidden)fetch('ping',{cache:'no-store'}).catch(()=>warn('Se interrumpió la sesión. Volvé a abrir DS5-Haptics-Lab-1.7.exe.'));
 },60000);
 $('defaultAudio').onclick=()=>run('scan-default');
 $('outputs').onchange=()=>{$('useOutput').disabled=$('outputs').value===''};
 $('useOutput').onclick=()=>{if($('outputs').value!=='')run('scan/'+$('outputs').value)};
 $('scan').onclick=()=>run('scan');
-$('start').onclick=()=>{if(selected)run(inSweep?'sweep/'+selected+'/pending':inHand?'feel/'+selected+'/all':selected)};
+$('start').onclick=()=>{
+  if(activeMode==='continuidad')startContinuity();
+  else if(selected)run(activeMode==='frecuencia'?'sweep/'+selected+'/pending':activeMode==='mano'?'feel/'+selected+'/all':selected);
+};
 $('stop').onclick=stopTest;
 $('reset').onclick=()=>{if(confirm('¿Borrar solo las mediciones de la mesa y su copia local? Descargá el ZIP primero si querés conservarlas.'))run('reset')};
 run();

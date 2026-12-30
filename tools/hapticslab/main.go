@@ -35,6 +35,7 @@ type status struct {
 	Results           map[string]result
 	Hand              handState
 	Sweep             sweepState
+	Continuity        continuityState
 	AudioChoices      []audioChoice
 }
 type driver func(context.Context, operation, func(device) error, func(float64)) (device, []sample, error)
@@ -49,7 +50,7 @@ type app struct {
 }
 
 func newApp(d driver) *app {
-	return &app{drive: d, state: status{Results: map[string]result{}, Hand: newHand(), Sweep: newSweep()}}
+	return &app{drive: d, state: status{Results: map[string]result{}, Hand: newHand(), Sweep: newSweep(), Continuity: newContinuity()}}
 }
 func (a *app) snapshot(raw bool) status {
 	a.mu.Lock()
@@ -57,6 +58,7 @@ func (a *app) snapshot(raw bool) status {
 	s := a.state
 	s.Hand.Runs = maps.Clone(a.state.Hand.Runs)
 	s.Sweep = a.state.Sweep.copy(raw)
+	s.Continuity = a.state.Continuity.copy(raw, s.Found)
 	s.Results = make(map[string]result)
 	for k, v := range a.state.Results {
 		if !raw {
@@ -86,12 +88,15 @@ func (a *app) action(name string) error {
 	}
 	if name == "reset" {
 		old := *s
-		*s = status{Results: map[string]result{}, Hand: old.Hand, Sweep: old.Sweep}
+		*s = status{Results: map[string]result{}, Hand: old.Hand, Sweep: old.Sweep, Continuity: old.Continuity}
 		if e := a.saveLocked(); e != nil {
 			*s = old
 			return errors.New("No se pudo borrar la sesión anterior. Se conservaron los datos.")
 		}
 		return nil
+	}
+	if name == "reset-continuity" {
+		return a.clearContinuity()
 	}
 	if name == "reset-sweep" {
 		return a.clearSweep()
@@ -137,12 +142,19 @@ func (a *app) action(name string) error {
 				return errors.New("Bloque desconocido.")
 			}
 		}
-		if slotVersion(slot) == "" || s.Found == nil {
+		if k, ok := strings.CutPrefix(name, "continuity/"); ok {
+			slot, op = k, continuityOp
+		}
+		if (op != continuityOp && slotVersion(slot) == "") || s.Found == nil {
 			return errors.New("Detectá el mando antes de iniciar la prueba.")
 		}
 		expected = *s.Found
 		id = expected.Endpoint
-		if op == measureOp {
+		if op == continuityOp {
+			if err := s.Continuity.accepts(slot, expected); err != nil {
+				return err
+			}
+		} else if op == measureOp {
 			if e := validateDevice(slot, expected); e != nil {
 				return e
 			}
@@ -182,7 +194,11 @@ func (a *app) action(name string) error {
 			a.mu.Unlock()
 		})
 		var r result
-		if err == nil && op == measureOp {
+		var run continuityRun
+		if err == nil && op == continuityOp {
+			run, err = analyseContinuity(info, x)
+			run.At = time.Now().UTC().Format(time.RFC3339)
+		} else if err == nil && op == measureOp {
 			r, err = analyse(info, x)
 			r.At = time.Now().UTC().Format(time.RFC3339)
 		}
@@ -207,7 +223,13 @@ func (a *app) action(name string) error {
 		}
 		s.Found = &info
 		s.Last = name
-		if op == measureOp {
+		if op == continuityOp {
+			if err := s.Continuity.complete(a.dir, slot, run); err != nil {
+				log.Printf("Error guardando Continuidad. %v", err)
+				s.Error = "La pasada solo está en memoria. Descargá el ZIP antes de desconectar o salir."
+				return
+			}
+		} else if op == measureOp {
 			s.Results[name] = r
 			if err := a.saveLocked(); err != nil {
 				log.Printf("No se pudo guardar la sesión. %v", err)
@@ -307,11 +329,11 @@ func (a *app) handler(host, base string) http.Handler {
 			return
 		}
 		switch route {
-		case "", "frecuencia.js", "app.js", "app.css", "icon.svg":
+		case "", "continuidad.js", "frecuencia.js", "app.js", "app.css", "icon.svg":
 			if route == "" {
 				route = "index.html"
 			}
-			h.Set("Content-Type", map[string]string{"frecuencia.js": "text/javascript; charset=utf-8", "icon.svg": "image/svg+xml", "index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "app.css": "text/css; charset=utf-8"}[route])
+			h.Set("Content-Type", map[string]string{"continuidad.js": "text/javascript; charset=utf-8", "frecuencia.js": "text/javascript; charset=utf-8", "icon.svg": "image/svg+xml", "index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "app.css": "text/css; charset=utf-8"}[route])
 			b, e := assets.ReadFile("web/" + route)
 			if e != nil {
 				http.NotFound(w, r)
@@ -329,6 +351,17 @@ func (a *app) handler(host, base string) http.Handler {
 				Patterns           [len(patterns)]pattern
 				HoldLead, HoldStep int
 			}{a.snapshot(false), tones, total, lead, step, patterns, holdLead, holdStep})
+		case "continuidad.zip":
+			s := a.snapshot(true)
+			if len(s.Continuity.Runs) == 0 || s.Busy != "" {
+				http.Error(w, "Esperá a que termine una pasada de Continuidad.", 409)
+				return
+			}
+			h.Set("Content-Type", "application/zip")
+			h.Set("Content-Disposition", `attachment; filename="DualSense-continuidad.zip"`)
+			if err := s.Continuity.export(w); err != nil {
+				log.Print(err)
+			}
 		case "frecuencia.zip":
 			s := a.snapshot(true)
 			if s.Busy != "" || s.Sweep.count() == 0 {

@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -129,35 +128,28 @@ func (p *pad) feature(id byte) []byte {
 	return f[:]
 }
 func (p *pad) identify() error {
-	ver := ""
-	// Both devices use Sony's VID/PID. Only this bridge supplies a matching
-	// version string AND a v5 configuration. Never write feature reports.
-	if f := p.feature(0xf8); f != nil {
-		ver = string(bytes.SplitN(f[1:], []byte{0}, 2)[0])
+	d, err := identifyDevice(p.feature, p.confirmCable)
+	if err != nil {
+		return err
 	}
-	if ver == "71546bd" || ver == "71546bd-h1" {
-		d, err := parseSettings(ver, p.feature(0xf7))
-		if err != nil {
-			return err
-		}
-		d.Model = p.info.Model
-		p.info = d
-	} else {
-		flushQueue.Call(uintptr(p.h))
-		// Check the live USB data bit on the pad, not the common VID/PID.
-		var b [64]byte
-		for range 5 {
-			if err := p.transfer(b[:], false); err != nil {
-				return fmt.Errorf("Sin lecturas del mando USB. %w", err)
-			}
-			if b[0] == 1 && b[54]&8 != 0 {
-				p.info.Version = "USB"
-				return nil
-			}
-		}
-		return errors.New("No pude confirmar el cable directo ni la versión del dongle. Usá un cable de datos o uno de los dos UF2 indicados y reconectá.")
-	}
+	d.Model = p.info.Model
+	p.info = d
 	return nil
+}
+
+func (p *pad) confirmCable() error {
+	flushQueue.Call(uintptr(p.h))
+	// PluggedUsbData in USBGetStateData, including the report ID.
+	var b [64]byte
+	for range 5 {
+		if err := p.transfer(b[:], false); err != nil {
+			return fmt.Errorf("Sin lecturas del mando USB. %w", err)
+		}
+		if b[0] == 1 && b[54]&8 != 0 {
+			return nil
+		}
+	}
+	return errors.New("No pude confirmar el cable directo ni la versión del dongle. Usá un cable de datos o uno de los UF2 indicados y reconectá.")
 }
 
 // One outstanding request per handle. Never release the buffer before a

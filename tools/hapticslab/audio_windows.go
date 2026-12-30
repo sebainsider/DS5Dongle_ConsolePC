@@ -231,7 +231,7 @@ func lookupAudio(p *pad) (*object, error) {
 	return nil, fmt.Errorf("No pude identificar las salidas activas que informó Windows (%d). Si el DualSense figura como predeterminado, usá el botón para comprobarlo.", n)
 }
 
-// WAVEFORMATEXTENSIBLE (ksmedia.h), KSAUDIO_SPEAKER_QUAD. Two silent
+// WAVEFORMATEXTENSIBLE (ksmedia.h), KSAUDIO_SPEAKER_QUAD. Two
 // front channels followed by the native left and right actuators.
 type wave struct {
 	Tag, Channels                 uint16
@@ -371,11 +371,23 @@ func hardware(ctx context.Context, op operation, check func(device) error, updat
 	if e = ctx.Err(); e != nil {
 		return p.info, nil, e
 	}
+	if op == continuityOp {
+		// USBGetStateData byte 53, plus the USB report ID. Check before
+		// starting the audible sequence, even if the output is forced.
+		flushQueue.Call(uintptr(p.h))
+		var b [64]byte
+		if err := p.transfer(b[:], false); err != nil || b[0] != 1 {
+			return p.info, nil, errors.New("No pude verificar el estado del mando. Volvé a detectar.")
+		}
+		if b[54]&1 != 0 {
+			return p.info, nil, errors.New("Desenchufá los auriculares del mando antes de medir Continuidad.")
+		}
+	}
 	if e = p.enableHaptics(); e != nil {
 		return p.info, nil, fmt.Errorf("Error al preparar los hápticos. %w", e)
 	}
 	// Playback in the hands uses no IMU capture or motion checks.
-	if op != measureOp && op.frequency() == 0 {
+	if len(op.blocks()) != 0 {
 		return p.info, nil, s.play(ctx, pcm, time.Now(), update)
 	}
 	flushQueue.Call(uintptr(p.h))

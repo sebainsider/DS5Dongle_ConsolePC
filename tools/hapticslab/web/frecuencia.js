@@ -1,13 +1,11 @@
 'use strict';
-let inSweep=false,lastCurve='';
+let lastCurve='';
 const sweepSlots=['usb','h1'];
 const sweepSize=(s,k)=>Object.keys(s.Sweep.Runs[k]).length;
-const sweepCount=s=>sweepSize(s,'usb')+sweepSize(s,'h1');
 const validPoint=v=>v?.Status==='ok';
 const sweepTime=sec=>Math.floor(sec/60)+' min '+String(Math.floor(sec%60)).padStart(2,'0')+' s';
 
 function wireSweep(){
-  $('freqMode').onclick=()=>mode(false,true);
   $('freqReset').onclick=()=>{
     if(confirm('¿Borrar todos los bloques del barrido de cable y H1? Descargá el ZIP antes de borrar. Las otras pruebas se conservan.'))run('reset-sweep');
   };

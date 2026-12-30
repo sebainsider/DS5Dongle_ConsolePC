@@ -56,6 +56,9 @@ func (op operation) blocks() []pattern {
 }
 
 func (op operation) seconds() int {
+	if op == continuityOp {
+		return continuitySeconds
+	}
 	if op == measureOp || op.frequency() != 0 {
 		return total
 	}
@@ -65,9 +68,12 @@ func (op operation) seconds() int {
 	return 0
 }
 
-// Front L/R stay silent. Timings, envelopes and routing are identical for
+// Outside the continuity test, front L/R stay silent. Timings, envelopes and routing are identical for
 // cable and dongle, independent of UI polling and of any sensor readings.
 func (op operation) pcm() []int16 {
+	if op == continuityOp {
+		return continuityPCM()
+	}
 	if op == measureOp {
 		return stimulus()
 	}

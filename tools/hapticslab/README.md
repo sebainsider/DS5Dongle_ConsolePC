@@ -1,14 +1,41 @@
-# DS5 Haptics Lab 1.6
+# DS5 Haptics Lab 1.7
 
-Compará un DualSense conectado directamente por USB con el mismo mando a través de una Pico 2 W. Elegí **Frecuencia** para comparar el cable con H1 de 20 a 100 Hz. **En la mano** permite puntuar la vibración y **Sobre la mesa** hace una prueba corta con el acelerómetro. Cada modo guarda sus resultados por separado. Necesitás Windows 10 u 11 para x64. No hace falta instalar Python, Go ni controladores adicionales para ejecutar el programa.
+**Continuidad** compara la vibración con el dongle Base (`64564a4`) y H2 (`64564a4-h2`) al activarse el altavoz del DualSense. Necesitás Windows 10 u 11 para x64. No hace falta instalar Python, Go ni controladores adicionales.
 
 ## Empezá por acá
 
-1. Si estás usando una versión anterior, pulsá **Cerrar aplicación** al pie de su página antes de abrir la 1.6. Ambas usan la misma carpeta de sesiones. Extraé el ZIP en una carpeta nueva. Ejecutá `DS5-Haptics-Lab-1.6.exe`. Se abre una página local en el navegador, sin consola. Arriba a la derecha aparece **Sesión local · 1.6**. Si se cerró la pestaña, volvé a ejecutar el programa. El ejecutable es experimental y no tiene firma digital.
-2. Cerrá Steam, DSX, juegos, emuladores y el configurador del dongle. Desenchufá los auriculares y los demás mandos. En Windows, habilitá el dispositivo de reproducción del DualSense y permití el modo exclusivo. No hace falta elegirlo como salida predeterminada.
-3. Elegí un modo arriba. Usá el mismo DualSense, el mismo puerto USB y el mismo volumen. Mantené la ganancia háptica en 1,0 y los mismos ajustes al comparar ambos firmwares.
+1. Si tenés una versión anterior abierta, pulsá **Cerrar aplicación** al pie de su página. La 1.7 comparte la carpeta de sesiones con las versiones anteriores. Extraé el ZIP en una carpeta nueva. Ejecutá `DS5-Haptics-Lab-1.7.exe`. Se abre una página local en el navegador, sin consola. Arriba a la derecha aparece **Sesión local · 1.7**. Si cerraste la pestaña, volvé a ejecutar el programa. El ejecutable es experimental y no tiene firma digital.
+2. Cerrá Steam, juegos, emuladores, DSX y el configurador. Desconectá otros mandos y los auriculares. Habilitá la salida de reproducción del DualSense y permití el modo exclusivo en Windows. Podés dejar LG/Denon u otra salida como predeterminada. Confirmá que la salida indicada en pantalla sea la del mando antes de medir.
+3. Para comparar ambos firmwares, elegí **Continuidad**. Si ya tenés instalado H2, empezá por ahí. No se necesita una medición por cable. Los modos históricos **Sobre la mesa**, **En la mano** y **Frecuencia** conservan sus sesiones y usan las versiones anteriores 71546bd y 71546bd-h1 según el modo.
 
-## Diagnóstico del filtro en la versión 1.6
+## Continuidad · Base y H2
+
+Cada pasada dura **40 segundos**. Usá el mismo DualSense, la misma Pico 2 W y el mismo puerto USB para ambas. La aplicación mide y guarda datos en tu PC. No graba firmware, no cambia los ajustes del dongle ni modifica el reloj de la placa.
+
+1. Usá **Double Packet** (paquete doble), ganancia háptica **1,0** y **Speaker / headset** en Auto o altavoz integrado. Conservá el mismo polling y búfer en ambas pasadas. Podés dejar Real Time y búfer 48 si ya los usás. Mantené iguales el volumen de Windows, la ganancia del altavoz, el ajuste del micrófono y el bloqueo de volumen.
+2. Con el dongle conectado y el mando enlazado, dejá el DualSense boca arriba sobre una mesa firme, sin cable ni auriculares. Marcá la posición y no lo muevas durante la prueba. Pulsá **Detectar mando**. Confirmá la versión del firmware, los ajustes y la salida de audio. Pulsá **Medir Base** o **Medir H2**.
+3. Tras dos segundos de reposo, el lado izquierdo vibra de forma continua. Escuchá si salen **ocho pitidos suaves** del propio mando. Si no los oís, verificá el audio y repetí esa pasada antes de interpretar los resultados. El programa conoce los momentos en que envía el sonido y no graba el micrófono. Para cancelar, pulsá **Detener** o Esc con la pestaña activa.
+4. Esperá **GUARDADA EN DISCO** antes de desconectar el dongle. Podés descargar el ZIP parcial o cerrar y continuar después. Instalá el otro UF2 para Pico 2 W manteniendo BOOTSEL al conectarla y copiando únicamente ese UF2 a la unidad que aparece. Los UF2 se distribuyen por separado. Volvé a enlazar el mismo mando, comprobá la posición, pulsá **Detectar mando** y medí la otra versión.
+5. Pulsá **Descargar ZIP** para obtener `DualSense-continuidad.zip`. Si repetís una versión y termina con éxito, se reemplaza la pasada anterior. Una desconexión, una cancelación o un análisis inválido conservan lo guardado. **Borrar continuidad** limpia únicamente estas dos pasadas. Se guardan en `%LOCALAPPDATA%\DS5-Haptics-Lab\continuidad-v1.json`.
+
+### Cómo interpretar la comparación
+
+- Cada pitido se compara con una ventana de vibración sola 1,6 s antes. La **caída** es el descenso máximo estimado de amplitud local respecto del nivel previo de la vibración a 70 Hz. Si una serie registra 20 % de caída en un pitido y 5 % en su control, la diferencia de ese par es +15 puntos porcentuales.
+- La tabla resume las medianas de los pares válidos de cada versión. La fila destacada calcula primero la diferencia dentro de cada par y luego toma la mediana. Cuanto más cerca de cero esté esa fila, más se parecen las caídas con y sin sonido. Revisá también la caída sin sonido. Una vibración inestable en ambos casos puede ocultar un problema.
+- La **variación de fase** describe cuánto cambió el ritmo de la vibración antes y después del instante estudiado. Se expresa en grados, de 0 a 180. Una variación menor suele indicar más continuidad. Mirá el detalle por pitido, ya que la mediana puede ocultar cambios aislados.
+- Para interpretar el resultado, buscá una reducción de las caídas y de los saltos de fase con H2 frente a la base, con controles parecidos. El acelerómetro mide el movimiento de la carcasa y también puede captar al altavoz y a la mesa. La prueba no cuenta paquetes perdidos, no mide la latencia absoluta y no confirma por sí sola una diferencia perceptible en juegos.
+
+### Método y archivos
+
+La señal PCM de cuatro canales a 48 kHz mantiene un tono de 70 Hz de pico 6000 en el actuador izquierdo desde el segundo 2 hasta el 39. Ambos canales frontales reciben la misma secuencia de ocho tonos de 1000 Hz y 90 ms, con pico 1400 y rampas de 5 ms. El primero comienza a los 5,4 s y los siguientes están separados por 4,616 s. Esto da tiempo a que caduque el período de actividad del altavoz de 2 s y recorre ocho posiciones nominales del paquete doble. El momento de recepción real por USB puede variar.
+
+Se eliminan informes consecutivos con la misma marca del sensor de 3 MHz. Los flancos de inicio y fin de la vibración permiten ubicar las ventanas sobre el reloj del sensor sin suponer una demora fija del audio. Se ajusta una senoide con término constante en cada eje. Para cada evento se usan 240 ms de referencia entre −320 y −80 ms y otros 240 ms entre +150 y +390 ms para comparar la fase. La amplitud mínima se busca en ventanas de 36 ms centradas entre −40 y +180 ms, cada 4 ms. Se excluyen pares con huecos de sensor superiores a 12 ms, pocas lecturas, cambios de posición o señal de referencia deficiente. Se requieren al menos seis de ocho pares. Los umbrales son prácticos, sin garantía de significación estadística.
+
+El ZIP contiene `comparacion.csv` con una fila por par, `continuidad.json` con el protocolo, los ajustes, los resultados y las muestras, y un CSV por firmware con los tiempos y los tres ejes. El JSON incluye el nombre de la salida de Windows. Se omite el identificador local de esa salida en esta prueba. Si una pasada arroja menos de seis pares válidos, acercá el mando al dongle, revisá los apoyos y repetí. Si el problema persiste, conservá el mensaje de error.
+
+## Pruebas históricas
+
+### Diagnóstico del filtro de la versión 1.6
 
 En **Sobre la mesa**, medí 36 segundos por cable y 36 segundos con H1. Para comparar con el barrido anterior, dejá el cable enchufado al mando y desconectalo solo de la PC al pasar al dongle. Conservá Real Time, búfer 48, paquete doble y ganancia 1,0. Si tenés mediciones previas, descargalas antes de reemplazarlas. No hace falta medir el estable ni repetir Frecuencia.
 
@@ -97,6 +124,6 @@ El ZIP de resultados contiene resumen.csv, resultados.json y un CSV por conexió
 
 Desde esta carpeta, con Go 1.24 o superior, ejecutá `go test ./...` para verificar la señal, el análisis y el flujo de sesión con datos sintéticos. Para compilar fuera de Windows con Bash usá
 
-    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -buildvcs=false -ldflags="-H=windowsgui -s -w" -o DS5-Haptics-Lab-1.6.exe .
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-H=windowsgui -s -w" -o DS5-Haptics-Lab-1.7.exe .
 
 El binario entregado se compiló con Go 1.25.14. Solo se conecta al navegador a través de 127.0.0.1 en un puerto aleatorio. El programa no incluye telemetría ni necesita Internet. La captura física de HID y WASAPI requiere un equipo Windows y un mando conectado. Las pruebas automatizadas no certifican ese recorrido.

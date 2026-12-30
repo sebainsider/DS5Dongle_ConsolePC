@@ -7,16 +7,25 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 <script defer src="frecuencia.js"></script>
+<script defer src="continuidad.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
-<header><div class="wrap top"><div class="brand"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M3 20H9L13 10L18 31L23 6L28 27L32 20H37"/></svg>DS5 <span>Haptics Lab</span></div><span class="local">Sesión local · 1.6</span></div></header>
+<header><div class="wrap top"><div class="brand"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M3 20H9L13 10L18 31L23 6L28 27L32 20H37"/></svg>DS5 <span>Haptics Lab</span></div><span class="local">Sesión local · 1.7</span></div></header>
 <main class="wrap">
 <h1>Compará la vibración del DualSense</h1>
 <div class="modebar" role="group" aria-label="Tipo de prueba">
- <button id="deskMode" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M3 11h4l3-7 4 12 3-7 2 2h2"/></svg>Sobre la mesa<small>Acelerómetro</small></button>
+ <button id="continuityMode" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4m3-5v10m3-14v18m3-14v10m3-5h4"/></svg>Continuidad<small>Base vs. H2</small></button>
+ <button id="deskMode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M3 11h4l3-7 4 12 3-7 2 2h2"/></svg>Sobre la mesa<small>Acelerómetro</small></button>
  <button id="handMode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-7 7-3 0-4.5-1.3-6-3l-4-6a1.8 1.8 0 0 1 3-2l2 2Z"/></svg>En la mano<small>Subjetiva</small></button>
  <button id="freqMode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M5 14l4-5 4 4 7-9"/></svg>Frecuencia<small>Cable vs. H1</small></button>
+</div>
+<div id="continuityIntro">
+ <p class="intro">Medí si la vibración cambia al activarse el altavoz del mando. Cada versión lleva <b>40 segundos</b>. Podés empezar con cualquiera de las dos.</p>
+ <ol aria-label="Versiones del dongle" class="firmwares">
+  <li id="baseCard"><div><strong>Base</strong><small>64564a4</small></div><span>Pendiente</span></li>
+  <li id="h2Card"><div><strong>H2</strong><small>64564a4-h2</small></div><span>Pendiente</span></li>
+ </ol>
 </div>
 <div id="freqIntro" hidden>
  <p class="intro">Apoyá el mando en una superficie firme y dejá el cable flojo. Cada conexión lleva 9 bloques de 36 s. El primero comprueba ambos lados a 80 Hz.</p>
@@ -26,26 +35,46 @@
  </div>
 </div>
 <p id="handIntro" class="intro" hidden>Agarrá el DualSense como si estuvieras jugando. Tenés 2 segundos para acomodarte antes del primer pulso. Mantené el mismo agarre y volumen para comparar.</p>
-<p id="deskIntro" class="intro">Usá el mismo mando sobre una superficie firme. Dejalo apoyado en la misma posición, con el cable flojo. No lo toques mientras vibra.</p>
-<ol id="steps">
+<p id="deskIntro" class="intro" hidden>Usá el mismo mando sobre una superficie firme. Dejalo apoyado en la misma posición, con el cable flojo. No lo toques mientras vibra.</p>
+<ol id="steps" hidden>
  <li id="usb"><b>01</b><div><strong>Cable USB</strong><small>Referencia directa</small></div><span></span></li>
  <li id="stable"><b>02</b><div><strong>Dongle estable</strong><small>71546bd</small></div><span></span></li>
  <li id="h1"><b>03</b><div><strong>Dongle H1</strong><small>71546bd-h1</small></div><span></span></li>
 </ol>
 <section id="panel">
  <div class="overview"><div><div class="kicker"><span id="status" aria-live="polite">PREPARACIÓN</span><a id="view" href="#report" hidden>Ver tabla de resultados ↓</a></div>
- <h2 id="headline">Conectá el mando por USB</h2>
+ <h2 id="headline">Conectá el dongle y enlazá el mando</h2>
  <p id="guide"></p></div>
  <div class="actions">
  <button id="scan">Detectar mando</button><button id="start" hidden>Medir 36 s</button>
- <button id="stop" hidden>Cancelar</button></div>
+ <button id="switchContinuity" hidden>Ir a Continuidad</button><button id="stop" hidden>Cancelar</button></div>
  </div>
- <div id="meter" hidden><progress max="36" value="0"></progress><div class="row"><span id="stage"></span><span id="clock"></span></div></div>
+ <div id="meter" hidden><progress max="36" value="0" aria-label="Avance de la prueba"></progress><div class="row"><span id="stage"></span><span id="clock"></span></div></div>
  <div id="chooseAudio" hidden><label for="outputs">Salida de reproducción del mando</label> <select id="outputs"></select> <button id="useOutput">Comprobar salida</button></div>
  <div id="defaultBox" hidden><p class="fine">Usá esta opción solo si Speakers · DualSense Wireless Controller figura como dispositivo predeterminado en Windows.</p><button class="secondary" id="defaultAudio">Comprobar salida predeterminada</button></div>
  <div id="alert" role="alert" hidden></div>
  <p class="note" id="next" aria-live="polite"></p>
 </section>
+<section id="continuityReport" hidden>
+ <div class="row"><h2>Continuidad de la vibración</h2><a class="button" id="continuityDownload" href="continuidad.zip" download="DualSense-continuidad.zip">Descargar ZIP</a></div>
+ <p class="fine" id="continuitySummary"></p>
+ <div class="tablewrap"><table class="comparison" aria-label="Comparación de las medianas de cada versión">
+  <thead><tr><th scope="col">Medida</th><th scope="col">Base</th><th scope="col">H2</th></tr></thead>
+  <tbody id="continuityRows"></tbody>
+ </table></div>
+ <p class="fine">La diferencia es la mediana de restar, en cada par, la caída sin sonido a la caída con pitido. Un valor positivo indica una caída mayor al sonar el pitido. Una menor variación de fase indica un ritmo más estable.</p>
+ <details><summary>Detalle de los 8 pares y ajustes</summary>
+  <p>Cada celda muestra la caída de amplitud y la variación de fase. El tiempo indica cuándo se programó el pitido. El control sin sonido se mide 1,6 s antes. Los pares descartados se excluyen del resumen.</p>
+  <div id="continuityEvents"></div>
+ </details>
+</section>
+<details id="continuityInstructions"><summary>Preparación y cambio de firmware</summary>
+ <p>Usá un solo DualSense sin cable ni auriculares. Cerrá Steam, juegos, emuladores y el configurador. En Windows, habilitá la salida del mando y su modo exclusivo. La aplicación deja intacta tu salida predeterminada.</p>
+ <p>En el dongle usá <b>paquete doble</b>, altavoz en <b>Auto o integrado</b> y ganancia háptica <b>1,0</b>. Conservá el mismo volumen, búfer, polling y demás ajustes en ambas mediciones.</p>
+ <p>Después de 2 s de reposo, el lado izquierdo vibra a 70 Hz. Vas a escuchar 8 pitidos suaves de 90 ms por el altavoz del mando. Se comparan con 8 momentos sin sonido. Si no oís los pitidos, revisá el audio y repetí esa medición.</p>
+ <p>Para cambiar de versión, esperá el aviso de guardado. Conectá el Pico 2 W manteniendo BOOTSEL, copiá el UF2 de la otra versión y volvé a enlazar el mismo mando. Dejalo en la misma posición y pulsá <b>Detectar mando</b>. La app no instala firmware.</p>
+ <p>El acelerómetro registra cambios locales de amplitud y fase. Esta prueba no mide latencia ni cuenta bloques perdidos.</p>
+</details>
 <section id="handPanel" hidden>
  <div class="row"><h2>¿Qué intensidad sentís?</h2><a class="button secondary" href="subjetiva.csv" download="DualSense-subjetiva.csv" id="handDownload" hidden>Descargar CSV</a></div>
  <p class="ratingsHelp">Probá los seis bloques juntos o por separado. Después de cada prueba, puntuá el pulso más intenso de cada bloque. <b>0</b> significa que no lo sentiste y <b>5</b> que fue muy fuerte.</p>
@@ -91,13 +120,13 @@
  <p>Cuando termine, podés puntuar o repetir cualquier bloque. Se conserva tu puntuación hasta que la cambies. Tras cambiar la conexión, volvé a pulsar <b>Detectar mando</b> y reproducí los mismos bloques. Si te resulta incómodo, pulsá <b>Detener</b> o la tecla <b>Esc</b> con la pestaña activa.</p>
  <p>Las puntuaciones reflejan lo que sentís. Un número más alto indica mayor intensidad percibida. La prueba en mano guarda su propio CSV y no usa el acelerómetro para evaluar el movimiento.</p>
 </details>
-<details id="instructions"><summary>Preparación y cambio de firmware</summary>
+<details id="instructions" hidden><summary>Preparación y cambio de firmware</summary>
  <p>Cerrá juegos, Steam, DSX y el configurador. Desconectá auriculares, cargadores y otros mandos. Habilitá la salida de audio del DualSense y el modo exclusivo en Windows. Conservá el mismo volumen y el mismo puerto USB. La app selecciona la salida del mando sin cambiar la predeterminada.</p>
  <p><b>1. Cable.</b> Desenchufá el dongle y conectá el DualSense por USB. Detectá y medí.</p>
  <p><b>2. Estable.</b> Desenchufá el cable del mando. Conectá el Pico 2 W manteniendo BOOTSEL y copiá solo el UF2 estable. Enlazá el mando y verificá que el dongle use ganancia 1,0. Si ya tiene esa versión, no necesitás volver a grabarla.</p>
  <p><b>3. H1.</b> Repetí con el UF2 H1. Dejá idénticos ganancia, búfer, modo de paquetes y polling. Podés empezar por H1 después del cable si esa versión ya está instalada.</p>
  <p>Antes de desenchufar, esperá el aviso de guardado en disco. Pulsá Detectar mando otra vez cuando Windows reconozca la siguiente conexión. Al abrir la app se recupera la última serie. Una prueba válida reemplaza la anterior de esa conexión. La herramienta no graba firmware ni cambia ajustes del dongle.</p>
 </details>
-<footer><span id="save">Guardado automático en esta PC</span><div class="actions"><button class="link" id="freqReset" hidden>Borrar barrido</button><button class="link" id="handReset" hidden>Borrar prueba subjetiva</button><button class="link" id="reset" hidden>Nueva serie</button><button id="quit" class="secondary">Cerrar aplicación</button></div></footer>
+<footer><span id="save">Guardado automático en esta PC</span><div class="actions"><button class="link" id="continuityReset" hidden>Borrar continuidad</button><button class="link" id="freqReset" hidden>Borrar barrido</button><button class="link" id="handReset" hidden>Borrar prueba subjetiva</button><button class="link" id="reset" hidden>Nueva serie</button><button id="quit" class="secondary">Cerrar aplicación</button></div></footer>
 </main>
 </body></html>

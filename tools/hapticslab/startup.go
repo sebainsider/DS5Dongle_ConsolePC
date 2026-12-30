@@ -55,7 +55,7 @@ func launch() error {
 	if e := debug.SetCrashOutput(f, debug.CrashOptions{}); e != nil {
 		log.Printf("No se pudo activar el registro de fallos. %v", e)
 	}
-	log.Print("Inicio de DS5 Haptics Lab 1.6")
+	log.Print("Inicio de DS5 Haptics Lab 1.7")
 	return runAt(isolated, dir)
 }
 func (a *app) serve(l net.Listener, base string) error {
