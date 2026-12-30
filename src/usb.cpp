@@ -10,6 +10,7 @@
 #include "usb.h"
 #include "wake.h"
 #include "audio.h"
+#include "speaker_restore.h"
 #include "pico/time.h"
 #include "hardware/watchdog.h"
 
@@ -105,6 +106,10 @@ static bool audio10_set_req_entity(tusb_control_request_t const *p_request, uint
                             .SpeakerMute = mute[0],
                             .HeadphoneMute = mute[0],
                         };
+#if !DISABLE_SPEAKER_PROC
+                        speaker_restore.set_usb_mute(mute[0] != 0);
+                        state.SpeakerMute = speaker_restore.speaker_muted();
+#endif
                         update_state(state);
 
                         TU_LOG2("    Set Mute: %d of entity: %u\r\n", mute[index], entityID);
@@ -133,8 +138,11 @@ static bool audio10_set_req_entity(tusb_control_request_t const *p_request, uint
                                 .AllowHeadphoneVolume = 1,
                                 .AllowSpeakerVolume = 1,
                                 .VolumeHeadphones = static_cast<uint8_t>(100.0f + volume[index]),
-                                .VolumeSpeaker = static_cast<uint8_t>(100.0f + volume[index]),
+                                .VolumeSpeaker = speaker_level_from_db(volume[index]),
                             };
+#if !DISABLE_SPEAKER_PROC
+                            speaker_restore.filter(state);
+#endif
                             update_state(state);
                         }
                         if (entityID == UAC1_ENTITY_MIC_FEATURE_UNIT) {

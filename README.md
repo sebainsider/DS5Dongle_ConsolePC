@@ -104,6 +104,18 @@ the host can cache its requested value. Ignoring UAC changes cannot prevent a ga
 Windows per-application mixer from attenuating audio samples before they reach
 the dongle.
 
+### Built-in speaker volume
+
+When playback starts or the controller reconnects during playback, the dongle
+restores the last accepted speaker level for that controller, including zero.
+It remembers the level in RAM until another controller connects or the dongle
+loses power. A mute from either USB Audio or the game takes priority.
+
+If the host has not set a level, the dongle uses the USB playback master
+level (initially 0 dB, controller level 100). Ignoring USB Audio volume
+changes disables this fallback. The restore applies only when the built-in
+speaker is selected, including automatic routing without headphones.
+
 ## Community Fork
 
 ### Audio Auto Haptics fork [loteran/DS5Dongle](https://github.com/loteran/DS5Dongle)

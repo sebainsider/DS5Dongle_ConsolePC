@@ -28,6 +28,7 @@
 #include "config.h"
 #include "lightbar.h"
 #include "player_lights.h"
+#include "speaker_restore.h"
 #include "cmd.h"
 #include "status_gpio.h"
 #include "input_timeout.h"
@@ -172,6 +173,17 @@ void __not_in_flash_func(on_bt_data)(CHANNEL_TYPE channel, uint8_t *data, uint16
             // disconnect release or a busy endpoint to the main loop.
             if (connected) interrupt_loop();
         }
+#if !DISABLE_SPEAKER_PROC
+        // Wait for a complete input report on this link. Give real-time
+        // USB input priority and use the current headphone detection bit.
+        if (connected && spk_active && speaker_restore.pending(get_config().lock_volume == 2) &&
+            !usb_reconfiguring && !usb_keyboard_only && tud_mounted() && !tud_suspended()) {
+            const auto output = get_config().speaker_select;
+            if (output == 1 || (output == 0 && !interrupt_in_data.PluggedHeadphones)) {
+                bt_restore_speaker();
+            }
+        }
+#endif
 #if ENABLE_BATT_LED
         battery_led_note_report();
 #endif
@@ -232,6 +244,9 @@ bool tud_audio_set_itf_cb(uint8_t rhport, tusb_control_request_t const *p_reques
         printf("[AUDIO] Set interface Speaker to alternate setting %d\n", alt);
         audio_reset_output();
         spk_active = alt;
+#if !DISABLE_SPEAKER_PROC
+        if (spk_active) speaker_restore.request();
+#endif
     }
     if (itf == 2) { // ITF_NUM_AUDIO_STREAMING_IN (microphone)
         printf("[AUDIO] Set interface Microphone to alternate setting %d\n", alt);
@@ -289,6 +304,9 @@ static void forward_output_report(uint8_t const *data, uint16_t len) {
         state.AllowMuteLight = 0;
     }
 
+#if !DISABLE_SPEAKER_PROC
+    speaker_restore.filter(state, n);
+#endif
     memcpy(outputData + 3, &state, sizeof(SetStateData));
     bt_write(outputData, sizeof(outputData));
 #if ENABLE_VERBOSE

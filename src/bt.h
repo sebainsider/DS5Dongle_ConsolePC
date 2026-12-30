@@ -47,5 +47,6 @@ void bt_bootsel_click_action();
 void bt_bootsel_hold_action();
 void bt_blacklist_persist_if_dirty();
 bool update_state(const SetStateData& state);
+void bt_restore_speaker();
 
 #endif //DS5_BRIDGE_BT_H

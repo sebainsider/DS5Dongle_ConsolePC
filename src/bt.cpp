@@ -23,6 +23,7 @@
 #include "bluetooth_sdp.h"
 #include "config.h"
 #include "lightbar.h"
+#include "speaker_restore.h"
 #include "status_gpio.h"
 #include "fake_ds5.h"
 #include "wake.h"
@@ -893,6 +894,9 @@ static void __not_in_flash_func(hci_packet_handler)(uint8_t packet_type, uint16_
             bt_rssi = 0;
             hid_control_cid = 0;
             hid_interrupt_cid = 0;
+#if !DISABLE_SPEAKER_PROC
+            speaker_restore.disconnected();
+#endif
             gpio_on_disconnect();
             wake_on_bt_disconnect();
             while (queue_try_remove(&send_fifo, NULL)) {
@@ -1013,6 +1017,11 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                 } else if (psm == PSM_HID_INTERRUPT) {
                     printf("[L2CAP] HID Interrupt opened cid=0x%04X\n", local_cid);
                     hid_interrupt_cid = local_cid;
+#if !DISABLE_SPEAKER_PROC
+                    bd_addr_t peer;
+                    l2cap_event_channel_opened_get_address(packet, peer);
+                    speaker_restore.connected(peer, mute[0] != 0);
+#endif
                     gpio_on_connect();
                     // Successful pair removes this specific MAC from the persistent
                     // blacklist (treated as user-explicit re-pair in PS+Share mode).
@@ -1065,6 +1074,9 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                 const uint16_t psm = l2cap_event_channel_opened_get_psm(packet);
                 hid_control_cid = 0;
                 hid_interrupt_cid = 0;
+#if !DISABLE_SPEAKER_PROC
+                speaker_restore.disconnected();
+#endif
                 device_found = false;
                 printf("[L2CAP] Open failed psm=0x%04X status=0x%02X\n", psm, status);
                 bt_disconnect();
@@ -1087,6 +1099,9 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                 printf("[L2CAP] HID Control closed cid=0x%04X\n", local_cid);
             } else if (local_cid != 0 && local_cid == hid_interrupt_cid) {
                 hid_interrupt_cid = 0;
+#if !DISABLE_SPEAKER_PROC
+                speaker_restore.disconnected();
+#endif
                 printf("[L2CAP] HID Interrupt closed cid=0x%04X\n", local_cid);
             } else {
                 printf("[L2CAP] Channel closed cid=0x%04X\n", local_cid);
@@ -1256,12 +1271,33 @@ void init_feature() {
     get_feature_data(0x05, 41);
 }
 
-bool update_state(const SetStateData &state) {
-    uint8_t pkt[142]{};
+static void build_state_packet(uint8_t *pkt, const SetStateData &state) {
     pkt[0] = 0x32;
     pkt[1] = 0x10;
     pkt[2] = 0x90;
     pkt[3] = 0x3f;
     memcpy(pkt + 4, &state, sizeof(SetStateData));
+}
+
+bool update_state(const SetStateData &state) {
+    uint8_t pkt[142]{};
+    build_state_packet(pkt, state);
     return bt_write(pkt, sizeof(pkt));
 }
+
+#if !DISABLE_SPEAKER_PROC
+void bt_restore_speaker() {
+    // Keep queued state changes in order. Wait for a free slot without
+    // blocking, and count actual send failures rather than a busy channel.
+    if (!hid_interrupt_cid || !queue_is_empty(&send_fifo) ||
+        !l2cap_can_send_packet_now(hid_interrupt_cid)) return;
+    speaker_restore.restore(volume[0], get_config().lock_volume == 2, [](const SetStateData &state) {
+        uint8_t packet[1 + 142]{0xa2};
+        build_state_packet(packet + 1, state);
+        fill_output_report_checksum(packet + 1, sizeof(packet) - 1);
+        if (l2cap_send(hid_interrupt_cid, packet, sizeof(packet)) != 0) return false;
+        packet_policy.queued(time_us_64(), sizeof(packet) - 1, 1);
+        return true;
+    });
+}
+#endif
