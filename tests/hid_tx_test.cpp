@@ -42,11 +42,11 @@ static void start(bool single, bool sound) {
     reportSeqCounter = 15;
     tick = 0;
 }
-static void pump() {
+static void pump(bool speaker_sample = true) {
     for (unsigned i = 0; i < 48; ++i) {
         const unsigned sample = tick * 48 + i;
-        frame[4*i] = cfg.speaker_select == 0 ? 6000 : 0;
-        frame[4*i+2] = 258 * (1 + sample / 512);
+        frame[4*i] = speaker_sample && cfg.speaker_select == 0 ? 6000 : 0;
+        frame[4*i+2] = 258 * (1 + (sample / 512) % 120);
     }
     ++tick;
     available = true;
@@ -59,6 +59,32 @@ static void pump() {
         assert(queue_try_add(&audio_spk_fifo, &encoded));
     }
     audio_loop();
+}
+
+// A cold speaker start and the return to haptics-only must both preserve
+// the wire counter, even when the first mixed report wraps it back to 0.
+static void speaker_transition(bool single) {
+    start(single, true);
+    while (tick < 2176) {
+        pump(tick == 22);
+        tx.service(time_us_64(), ready, record_send);
+    }
+    const unsigned frames = single ? 1 : 2;
+    unsigned block = 0, changes = 0;
+    bool was_mixed = false;
+    for (const auto &p : delivered) {
+        const bool mixed = p[0] != 0x32;
+        if (mixed != was_mixed) ++changes;
+        was_mixed = mixed;
+        if (mixed) assert(p[0] == (single ? 0x36 : 0x39));
+        const unsigned offset = mixed ? (single ? 13 : 12) : 10;
+        assert(p[offset - 3] == static_cast<uint8_t>(254 + block));
+        for (unsigned i = 0; i < frames; ++i) {
+            assert(p[offset + 64 * i] == 1 + block % 120);
+            ++block;
+        }
+    }
+    assert(block == 204 && changes == 2 && !was_mixed);
 }
 
 static void full_queue(bool single, bool sound) {
@@ -91,7 +117,7 @@ static void full_queue(bool single, bool sound) {
     assert(attempted[1] == 0xf0);
     const unsigned offset = sound ? (single ? 13 : 12) : 10;
     assert(attempted[offset] == 1 && (single || attempted[offset + 64] == 2));
-    assert(attempted[sound ? (single ? 10 : 9) : 7] == (sound && !single ? 0 : 254));
+    assert(attempted[sound ? (single ? 10 : 9) : 7] == 254);
     tx.service(deadline, ready, record_send);
     assert(delivered.size() == tx.CAPACITY + 1);
 }
@@ -174,6 +200,7 @@ static void mixed_stream(bool single, bool sound, unsigned hz) {
 int main() {
     audio_init();
     for (bool single : {false, true}) {
+        speaker_transition(single);
         for (bool sound : {false, true}) {
             full_queue(single, sound);
             for (unsigned hz : {240, 400, 500}) mixed_stream(single, sound, hz);

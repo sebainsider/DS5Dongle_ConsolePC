@@ -167,7 +167,9 @@ static bool __not_in_flash_func(audio_send_double)(const uint8_t *haptics, const
     pkt[6] = buf_len; // VolumeMic - guess but no work
     pkt[7] = buf_len; // VolumeSpeaker - guess but no work
     pkt[8] = buf_len; // AudioBufferLength
-    pkt[9] = static_cast<uint8_t>(packetCounter + 2);
+    // Like 0x32 and 0x36, identify the first block in this report.
+    // audio_bt_task advances the counter only after successful admission.
+    pkt[9] = packetCounter;
 
     // Haptics Audio Data（双帧）：块头 bit6 置 1 表示这一块带两帧数据，
     // 长度字节仍然是一帧的大小。

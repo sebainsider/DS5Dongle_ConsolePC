@@ -21,6 +21,9 @@ bool bt_write(const uint8_t *p, uint16_t n) {
     assert(n == (speaker ? (frames == 1 ? 398 : 547) : 142));
     const unsigned off = !speaker ? 10 : frames == 1 ? 13 : 12;
     assert(p[off - 2] == (frames == 1 ? 0x92 : 0xd2));
+    // All three layouts put the frame counter before the haptics TLV.
+    // Check the transmitted value, including both speaker gate edges.
+    assert(p[off - 3] == static_cast<uint8_t>(254 + received));
     for (unsigned i = 0; i < frames; ++i) {
         for (unsigned j = 0; j < 32; ++j) {
             const auto *x = p + off + i * 64 + j * 2;
@@ -55,6 +58,7 @@ bool bt_write(const uint8_t *p, uint16_t n) {
 
 static void begin(unsigned mode, unsigned start, unsigned delay, bool strict = true) {
     audio_reset_output();
+    packetCounter = 254;
     cfg.packet_mode = mode;
     cfg.speaker_select = 0;
     cfg.audio_buffer_length = 48;
