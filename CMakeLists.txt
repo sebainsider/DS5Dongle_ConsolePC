@@ -312,6 +312,11 @@ target_compile_definitions(bs2_default PRIVATE PICO_FLASH_SPI_CLKDIV=${PICO_FLAS
 target_compile_definitions(ds5-bridge PRIVATE PICO_EMBED_XIP_SETUP=1)
 target_compile_definitions(ds5-bridge PRIVATE
         CYW43_LWIP=0
+        # Sending double audio can synchronously enter BTstack and the radio
+        # driver. Reserve all of SCRATCH_Y for that core 0 call chain. Keep
+        # the SDK's core 1 reservation separate from audio_core1_stack.
+        PICO_STACK_SIZE=0x1000
+        PICO_CORE1_STACK_SIZE=0x800
         ENABLE_SERIAL=${ENABLE_SERIAL_VALUE}
         # 0 (not 1): flash_safe_execute() must really park core1 while flash is
         # accessed - both config_save() and the BOOTSEL CSn float poll. core1_entry
