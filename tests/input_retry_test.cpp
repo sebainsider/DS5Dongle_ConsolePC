@@ -27,6 +27,7 @@ static unsigned pass;
 static std::vector<bool> attempts;
 static bool suspended;
 static unsigned resets, restores;
+static bool radio_polled, tx_polled;
 static void check_playback();
 
 uint32_t time_us_32() { return now; }
@@ -60,6 +61,8 @@ static void send_press(bool headphones = false) {
 }
 
 void cyw43_arch_poll() {
+    assert(radio_polled);
+    radio_polled = false;
     if (pass != 0) return;
     ready = false;
     send_press();
@@ -81,6 +84,8 @@ void audio_loop() {
 }
 
 void bt_inquiring_led() {
+    assert(tx_polled);
+    tx_polled = false;
     // End of a real main-loop pass. Allow one extra poll to catch duplicates.
     if (pass == 1 && trials[trial].reject_first) {
         assert(attempts.size() == 2 && !attempts.back());
@@ -128,7 +133,14 @@ void gpio_on_disconnect() {}
 int bt_init() { return 0; }
 bool bt_disconnect() { return true; }
 void bt_packet_type_task() {}
-void radio_retry_task() {}
+void bt_tx_task() {
+    // A queued output must not be serviced ahead of an available USB
+    // retry, including a failed press that expired during audio processing.
+    assert(!tx_polled);
+    if (pass == 1) assert(attempts.size() == (trials[trial].reject_first ? 2u : 1u));
+    tx_polled = true;
+}
+void radio_retry_task() { radio_polled = true; }
 bool update_state(const SetStateData &) { return true; }
 void audio_init() {}
 void mic_add_queue(uint8_t *, uint16_t) {}

@@ -105,14 +105,13 @@ void update_mic_status() {
 // Single-packet audio report (the v0.7.2 layout without its SetStateData
 // block): one haptics frame followed by one Opus speaker frame.
 // `haptics` holds SAMPLE_SIZE bytes, `speaker` SPEAKER_OPUS_SIZE bytes.
-static void __not_in_flash_func(audio_send_single)(const uint8_t *haptics, const uint8_t *speaker) {
+static bool __not_in_flash_func(audio_send_single)(const uint8_t *haptics, const uint8_t *speaker, uint64_t expires) {
     const Config_body &cfg = get_config();
     const bool mic_enabled = mic_active && cfg.mic_select != 3;
 
     uint8_t pkt[REPORT_SIZE_SINGLE]{};
     pkt[0] = REPORT_ID_SINGLE;
     pkt[1] = reportSeqCounter << 4;
-    reportSeqCounter = (reportSeqCounter + 1) & 0x0F;
     pkt[2] = 0x11 | 0 << 6 | 1 << 7;
     // pkt[3] 是 pkt[4] 中置 1 的位数。bit 6 是必须的且不占用后面的字节，
     // 其余每多置 1 位，就在下面多放一个字节。最终实测可以只保留一个
@@ -125,7 +124,7 @@ static void __not_in_flash_func(audio_send_single)(const uint8_t *haptics, const
     pkt[7] = buf_len; // VolumeSpeaker - guess but no work
     pkt[8] = buf_len; // AudioBufferLength
     pkt[9] = buf_len; // AudioBufferLength
-    pkt[10] = packetCounter++;
+    pkt[10] = packetCounter;
 
     // Haptics Audio Data（单帧）：2 字节块头 + SAMPLE_SIZE 字节数据。
     // v0.7.2 里它前面还有一个 0x10 SetStateData 块（2+63 字节），现在 state
@@ -145,20 +144,19 @@ static void __not_in_flash_func(audio_send_single)(const uint8_t *haptics, const
         memcpy(pkt + 79, speaker, SPEAKER_OPUS_SIZE);
     }
 #endif
-    bt_write(pkt, sizeof(pkt));
+    return bt_write_audio(pkt, sizeof(pkt), expires);
 }
 
 // Double-packet audio report: two haptics frames and two Opus speaker frames in
 // one 0x39 report. `haptics` holds 2 * SAMPLE_SIZE bytes, `speaker`
 // 2 * SPEAKER_OPUS_SIZE bytes (the two frames are contiguous).
-static void __not_in_flash_func(audio_send_double)(const uint8_t *haptics, const uint8_t *speaker) {
+static bool __not_in_flash_func(audio_send_double)(const uint8_t *haptics, const uint8_t *speaker, uint64_t expires) {
     const Config_body &cfg = get_config();
     const bool mic_enabled = mic_active && cfg.mic_select != 3;
 
     uint8_t pkt[REPORT_SIZE_DOUBLE]{};
     pkt[0] = REPORT_ID_DOUBLE;
     pkt[1] = reportSeqCounter << 4;
-    reportSeqCounter = (reportSeqCounter + 1) & 0x0F;
     pkt[2] = 0x11 | 0 << 6 | 1 << 7;
     // 见 audio_send_single 里对 pkt[3]/pkt[4] 的说明。双包模式只保留
     // 4 个 buf_len，因此 bit7 置 0、pkt[3] 减 1。
@@ -169,7 +167,7 @@ static void __not_in_flash_func(audio_send_double)(const uint8_t *haptics, const
     pkt[6] = buf_len; // VolumeMic - guess but no work
     pkt[7] = buf_len; // VolumeSpeaker - guess but no work
     pkt[8] = buf_len; // AudioBufferLength
-    pkt[9] = packetCounter += 2;
+    pkt[9] = static_cast<uint8_t>(packetCounter + 2);
 
     // Haptics Audio Data（双帧）：块头 bit6 置 1 表示这一块带两帧数据，
     // 长度字节仍然是一帧的大小。
@@ -187,10 +185,10 @@ static void __not_in_flash_func(audio_send_double)(const uint8_t *haptics, const
         memcpy(pkt + 142, speaker, 2 * SPEAKER_OPUS_SIZE);
     }
 #endif
-    bt_write(pkt, sizeof(pkt));
+    return bt_write_audio(pkt, sizeof(pkt), expires);
 }
 
-static void __not_in_flash_func(audio_send_haptics_only)(const uint8_t *haptics, const bool double_frame) {
+static bool __not_in_flash_func(audio_send_haptics_only)(const uint8_t *haptics, bool double_frame, uint64_t expires) {
     const Config_body &cfg = get_config();
     const bool mic_enabled = mic_active && cfg.mic_select != 3;
     const auto buf_len = cfg.audio_buffer_length;
@@ -198,7 +196,6 @@ static void __not_in_flash_func(audio_send_haptics_only)(const uint8_t *haptics,
     uint8_t pkt[REPORT_SIZE_HAPTICS_ONLY]{};
     pkt[0] = REPORT_ID_HAPTICS_ONLY;
     pkt[1] = reportSeqCounter << 4;
-    reportSeqCounter = (reportSeqCounter + 1) & 0x0F;
     pkt[2] = 0x11 | 0 << 6 | 1 << 7;
     pkt[3] = 4;
     // bit 5 - buf_len adjust
@@ -206,15 +203,12 @@ static void __not_in_flash_func(audio_send_haptics_only)(const uint8_t *haptics,
     pkt[4] = mic_enabled ? 0b01100111 : 0b01100110; // bit0: 手柄麦克风
     pkt[5] = buf_len; // AudioBufferLength
     pkt[6] = buf_len; // AudioBufferLength
-    pkt[7] = packetCounter++;
-    if (double_frame) {
-        packetCounter++;
-    }
+    pkt[7] = packetCounter;
 
     pkt[8] = 0x12 | (double_frame ? 1 : 0) << 6 | 1 << 7;
     pkt[9] = SAMPLE_SIZE;
     memcpy(pkt + 10, haptics, SAMPLE_SIZE * (double_frame ? 2 : 1));
-    bt_write(pkt, sizeof(pkt));
+    return bt_write_audio(pkt, sizeof(pkt), expires);
 }
 
 // Silence gates. A game holds its audio stream open the whole time it runs, and
@@ -240,6 +234,15 @@ static inline bool speaker_wanted(const Config_body &cfg) {
 // Only core 0 owns this packet. Block numbers associate asynchronous Opus
 // results with their haptics, including across a stream restart.
 static constexpr unsigned USB_BLOCK = 512;
+// One PCM block of combined queueing and retry time. The next block
+// boundary also ends the retry window in the packetizer.
+static constexpr uint64_t TX_WINDOW_US = (USB_BLOCK * 1'000'000ull + 47'999) / 48'000;
+static uint32_t audio_queue_expired, audio_queue_recovered;
+#if ENABLE_VERBOSE
+void audio_log_queue_stats() {
+    printf("[Audio] before FIFO: recovered=%lu expired=%lu\n", audio_queue_recovered, audio_queue_expired);
+}
+#endif
 static constexpr unsigned DECIMATION = 16;
 static_assert(USB_BLOCK / DECIMATION * OUTPUT_CHANNELS == SAMPLE_SIZE);
 static unsigned usb_phase;
@@ -252,6 +255,7 @@ static struct {
     uint8_t speaker[2 * SPEAKER_OPUS_SIZE];
 #endif
     uint32_t first_block;
+    uint64_t expires_us, retry_at_us;
     uint8_t count, target;
     uint8_t wanted, ready; // one bit per half of the packet
 } pending;
@@ -261,6 +265,7 @@ static uint8_t opus_silence[SPEAKER_OPUS_SIZE];
 static bool silence_valid;
 
 void audio_reset_output() {
+    bt_cancel_audio();
     // USB callbacks can run before audio_init in the serial build.
     if (!last_pcm_us) return;
     usb_phase = 0;
@@ -276,10 +281,13 @@ void audio_reset_output() {
 
 static void __not_in_flash_func(audio_bt_task)(bool deadline = false) {
     if (!pending.count) return;
-    if (time_us_64() > audio_active_until_us) {
+    const uint64_t now = time_us_64();
+    if (now > audio_active_until_us || (pending.expires_us && now >= pending.expires_us)) {
+        if (pending.expires_us) ++audio_queue_expired;
         pending.count = 0;
         return;
     }
+    if (!deadline && now < pending.retry_at_us) return;
 #if !DISABLE_SPEAKER_PROC
     if (!speaker_wanted(get_config())) pending.ready = pending.wanted = 0;
     static audio_spk_element encoded;
@@ -295,9 +303,13 @@ static void __not_in_flash_func(audio_bt_task)(bool deadline = false) {
     // Never overwrite a complete haptic packet if the encoder misses its
     // deadline. Its late result cannot be used for a different block.
     if (pending.wanted && pending.ready != pending.wanted && !deadline) return;
+#endif
+    if (!pending.expires_us) pending.expires_us = now + TX_WINDOW_US;
+    bool accepted;
+#if !DISABLE_SPEAKER_PROC
     if (pending.wanted && pending.ready == pending.wanted) {
         if (pending.count == 1) {
-            audio_send_single(pending.haptics, pending.speaker);
+            accepted = audio_send_single(pending.haptics, pending.speaker, pending.expires_us);
         } else if (pending.wanted == 3 || silence_valid) {
             // The speaker may have started halfway through this pair. The
             // earlier half really was silent. Do not wait for a third block.
@@ -306,14 +318,26 @@ static void __not_in_flash_func(audio_bt_task)(bool deadline = false) {
                     memcpy(pending.speaker + i * SPEAKER_OPUS_SIZE, opus_silence, SPEAKER_OPUS_SIZE);
                 }
             }
-            audio_send_double(pending.haptics, pending.speaker);
+            accepted = audio_send_double(pending.haptics, pending.speaker, pending.expires_us);
         } else {
-            audio_send_haptics_only(pending.haptics, true);
+            accepted = audio_send_haptics_only(pending.haptics, true, pending.expires_us);
         }
     } else
 #endif
     {
-        audio_send_haptics_only(pending.haptics, pending.count == 2);
+        accepted = audio_send_haptics_only(pending.haptics, pending.count == 2, pending.expires_us);
+    }
+    if (!accepted) {
+        if (!deadline) {
+            pending.retry_at_us = now + 250;
+            return;
+        }
+        // The next block needs this storage. Never combine it with stale PCM.
+        ++audio_queue_expired;
+    } else {
+        if (pending.retry_at_us) ++audio_queue_recovered;
+        reportSeqCounter = (reportSeqCounter + 1) & 0x0F;
+        packetCounter += pending.count;
     }
     pending.count = 0;
 }
@@ -321,6 +345,7 @@ static void __not_in_flash_func(audio_bt_task)(bool deadline = false) {
 static void __not_in_flash_func(finish_block)(bool speaker_enabled) {
     if (!pending.count) {
         pending.first_block = usb_block;
+        pending.expires_us = pending.retry_at_us = 0;
         pending.target = get_config().packet_mode == 1 ? 1 : 2;
         pending.wanted = pending.ready = 0;
     }

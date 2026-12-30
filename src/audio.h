@@ -9,6 +9,9 @@
 
 void audio_init();
 void audio_reset_output();
+#if ENABLE_VERBOSE
+void audio_log_queue_stats();
+#endif
 void audio_loop();
 void core1_entry();
 void set_headset(bool state);

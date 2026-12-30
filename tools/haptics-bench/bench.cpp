@@ -48,6 +48,11 @@ size_t tud_audio_read(void*dst,size_t n){
     assert(n==sizeof frame && frame_bytes<=n && available);
     memcpy(dst,frame,frame_bytes); available=false; return frame_bytes;
 }
+#ifndef TEST_HID_TX
+bool bt_write(const uint8_t *, uint16_t);
+bool bt_write_audio(const uint8_t *p, uint16_t n, uint64_t) { return bt_write(p, n); }
+void bt_cancel_audio() {}
+#endif
 struct tu_fifo_t{};
 tu_fifo_t* tud_audio_get_ep_in_ff(){std::abort();}
 int tu_fifo_count(tu_fifo_t*){std::abort();}

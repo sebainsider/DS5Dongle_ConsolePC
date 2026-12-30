@@ -7,7 +7,8 @@
 #include "bt.h"
 #include "acl_packet_policy.h"
 #include "controller_type.h"
-#include <queue>
+#include "hid_tx_queue.h"
+#include "radio_read.h"
 #include <unordered_map>
 #include <vector>
 #include "audio.h"
@@ -31,7 +32,6 @@
 #include "usb.h"
 #include "button_shortcut.h"
 #include "hardware/watchdog.h"
-#include "pico/util/queue.h"
 #include "pico/time.h"
 #include "pico/platform.h"
 #if ENABLE_BATT_LED
@@ -46,7 +46,6 @@
 
 using std::unordered_map;
 using std::vector;
-using std::queue;
 
 static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size);
 
@@ -104,12 +103,8 @@ unordered_map<uint8_t, vector<uint8_t> > feature_data;
 // Bumped every time a feature report arrives on the HID control channel.
 // Used as a lightweight "response arrived" signal by get_feature_data_live().
 static volatile uint32_t feature_rx_epoch[256];
-queue_t send_fifo;
-
-struct send_element {
-    uint8_t data[672];
-    size_t len;
-};
+static HidTxQueue send_fifo;
+static_assert(HidTxQueue::MAX_WIRE_SIZE == MTU_INTERRUPT);
 
 absolute_time_t inactive_time = 0; // 手柄长时间静默
 
@@ -227,8 +222,6 @@ void bt_l2cap_init() {
 }
 
 int bt_init() {
-    queue_init(&send_fifo, sizeof(send_element), 10);
-
     bt_l2cap_init();
 
     // SSP (Secure Simple Pairing)
@@ -900,8 +893,8 @@ static void __not_in_flash_func(hci_packet_handler)(uint8_t packet_type, uint16_
 #endif
             gpio_on_disconnect();
             wake_on_bt_disconnect();
-            while (queue_try_remove(&send_fifo, NULL)) {
-            }
+            send_fifo.clear();
+            audio_reset_output();
             cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, false);
 #if ENABLE_BATT_LED
             battery_led_on_disconnect();
@@ -1009,6 +1002,8 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                     }
                 } else if (psm == PSM_HID_INTERRUPT) {
                     printf("[L2CAP] HID Interrupt opened cid=0x%04X\n", local_cid);
+                    send_fifo.clear();
+                    audio_reset_output();
                     hid_interrupt_cid = local_cid;
 #if !DISABLE_SPEAKER_PROC
                     bd_addr_t peer;
@@ -1059,14 +1054,12 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                     printf("[L2CAP] Unknown Channel psm: 0x%02X", psm);
                 }
 
-                /*if (hid_control_cid != 0 && hid_interrupt_cid != 0) {
-                    printf("[L2CAP] HID channels ready, request CAN_SEND_NOW for SET_PROTOCOL\n");
-                    l2cap_request_can_send_now_event(hid_control_cid);
-                }*/
             } else {
                 const uint16_t psm = l2cap_event_channel_opened_get_psm(packet);
                 hid_control_cid = 0;
                 hid_interrupt_cid = 0;
+                send_fifo.clear();
+                audio_reset_output();
 #if !DISABLE_SPEAKER_PROC
                 speaker_restore.disconnected();
 #endif
@@ -1100,23 +1093,9 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                 printf("[L2CAP] Channel closed cid=0x%04X\n", local_cid);
                 break;
             }
+            send_fifo.clear();
+            audio_reset_output();
             bt_disconnect();
-            break;
-        }
-
-        case L2CAP_EVENT_CAN_SEND_NOW: {
-            // printf("[L2CAP] L2CAP_EVENT_CAN_SEND_NOW\n");
-
-            send_element send_packet{};
-            if (queue_try_remove(&send_fifo, &send_packet)) {
-                const uint8_t status = l2cap_send(hid_interrupt_cid, send_packet.data, send_packet.len);
-                if (status != 0) {
-                    printf("[L2CAP] L2CAP Send Error, Status: 0x%02X\n", status);
-                }
-            }
-            if (!queue_is_empty(&send_fifo)) {
-                l2cap_request_can_send_now_event(hid_interrupt_cid);
-            }
             break;
         }
     }
@@ -1135,6 +1114,7 @@ static bool control_send_wait(const uint8_t *data, uint16_t len, uint16_t timeou
             l2cap_send(hid_control_cid, const_cast<uint8_t *>(data), len) == 0) {
             return true;
         }
+        radio_retry_task();
         cyw43_arch_poll();
         tight_loop_contents();
     } while (!time_reached(deadline));
@@ -1142,24 +1122,42 @@ static bool control_send_wait(const uint8_t *data, uint16_t len, uint16_t timeou
     return false;
 }
 
-bool __not_in_flash_func(bt_write)(const uint8_t *data, const uint16_t len) {
-    if (hid_interrupt_cid == 0) return false;
-    static send_element packet{};
-    packet.len = len + 1;
-    packet.data[0] = 0xA2;
-    memcpy(packet.data + 1, data, len);
-    fill_output_report_checksum(packet.data + 1, len);
-
-    if (!queue_try_add(&send_fifo, &packet)) {
-        printf("[L2CAP bt_write] Error: Failed to add packet to send FIFO\n");
+static bool __not_in_flash_func(queue_report)(const uint8_t *data, uint16_t len, uint64_t expires_us) {
+    if (!hid_interrupt_cid || !send_fifo.enqueue(data, len, expires_us, fill_output_report_checksum))
         return false;
-    }
-    const uint16_t depth = queue_get_level(&send_fifo);
-    packet_policy.queued(time_us_64(), len, depth);
-    if (depth == 1) {
-        l2cap_request_can_send_now_event(hid_interrupt_cid);
-    }
+    packet_policy.queued(time_us_64(), len, send_fifo.depth());
     return true;
+}
+
+bool __not_in_flash_func(bt_write)(const uint8_t *data, uint16_t len) {
+    return queue_report(data, len, 0);
+}
+
+bool __not_in_flash_func(bt_write_audio)(const uint8_t *data, uint16_t len, uint64_t expires_us) {
+    return queue_report(data, len, expires_us);
+}
+
+void bt_cancel_audio() {
+    send_fifo.cancel_audio();
+}
+
+void __not_in_flash_func(bt_tx_task)() {
+    if (send_fifo.empty() || !hid_interrupt_cid) return;
+    const uint16_t cid = hid_interrupt_cid;
+    const uint64_t now = time_us_64();
+    send_fifo.service(now,
+        [cid] { return l2cap_can_send_packet_now(cid); },
+        [cid](const uint8_t *data, uint16_t len) { return l2cap_send(cid, data, len); });
+#if ENABLE_VERBOSE
+    static uint64_t next_log_us;
+    if (now >= next_log_us) {
+        next_log_us = now + 5'000'000;
+        const auto &s = send_fifo.stats;
+        printf("[TX] audio=%lu full=%lu expired=%lu cancelled=%lu errors=%lu recovered=%lu failed=%lu\n",
+               s.sent_audio, s.full, s.expired, s.cancelled, s.errors, s.recovered, s.failed);
+        audio_log_queue_stats();
+    }
+#endif
 }
 
 void bt_request_controller_type() {
@@ -1228,6 +1226,7 @@ vector<uint8_t> get_feature_data_live(uint8_t reportId, uint16_t timeout_ms) {
             }
         }
 
+        radio_retry_task();
         cyw43_arch_poll();
 
         if (sent && feature_rx_epoch[reportId] != epoch) {
@@ -1289,7 +1288,7 @@ bool update_state(const SetStateData &state) {
 void bt_restore_speaker() {
     // Keep queued state changes in order. Wait for a free slot without
     // blocking, and count actual send failures rather than a busy channel.
-    if (!hid_interrupt_cid || !queue_is_empty(&send_fifo) ||
+    if (!hid_interrupt_cid || !send_fifo.empty() ||
         !l2cap_can_send_packet_now(hid_interrupt_cid)) return;
     speaker_restore.restore(volume[0], get_config().lock_volume == 2, [](const SetStateData &state) {
         uint8_t packet[1 + 142]{0xa2};

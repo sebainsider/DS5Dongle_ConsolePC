@@ -478,6 +478,7 @@ int main() {
 #endif
         input_timeout_task();
         interrupt_loop();
+        bt_tx_task();
 #if ENABLE_BATT_LED
         battery_led_tick();
 #endif

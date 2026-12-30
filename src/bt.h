@@ -28,6 +28,9 @@ bool bt_is_connected();
 void bt_set_scan_idle();
 void bt_set_scan_active();
 bool bt_write(const uint8_t *data, uint16_t len);
+bool bt_write_audio(const uint8_t *data, uint16_t len, uint64_t expires_us);
+void bt_cancel_audio();
+void bt_tx_task();
 void bt_get_signal_strength(int8_t *rssi);
 std::vector<uint8_t> get_feature_data(uint8_t reportId, uint16_t len);
 
