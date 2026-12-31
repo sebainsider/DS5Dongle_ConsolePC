@@ -41,10 +41,27 @@ You have two options:
 3. The device will mount as a USB storage device
 4. Drag and drop the .uf2 firmware file onto the device
 
-> Local development builds (default `VERSION=dev`) also support a **reboot-to-BOOTSEL** host command:
-> the **Reboot to Bootloader** button in the [web config](#configuration) reboots the dongle into
-> BOOTSEL mode without holding the physical button. GitHub Actions builds (SHA-versioned CI and
-> release tags) leave this command out; use the triple-click gesture below on those builds.
+### Updating development firmware from the PC
+
+Local builds named `dev` (the default) or `dev-<name>` include the host command
+to enter BOOTSEL. For example, pass `-DVERSION=dev-h2-spk2` when configuring
+CMake. Use `-DDS5_DEV_BOOTSEL=OFF` to omit it. GitHub Actions disables it
+for every build, and ordinary SHA and release versions omit it locally too.
+
+1. With the controller connected, save any changes you want to keep and have
+   the new UF2 for your board ready. A reboot discards unsaved settings.
+2. Select **BOOTSEL** in the matching web configurator and confirm. From a
+   terminal with `hidapi` installed, you can also run
+   `python tools/reboot_bootsel.py --check` to check support without rebooting,
+   then `python tools/reboot_bootsel.py` to enter the bootloader.
+3. Wait for the boot drive (`RP2350` on Pico 2 W), copy the UF2 to it and
+   reconnect the controller with PS. Use another `dev-*` image to keep
+   remote updates available.
+
+The clients check bit 0 of payload byte 4 in HID feature report `0xF9`.
+The Python tool also recognizes older `dev` builds with a short status report.
+If the installed firmware does not advertise support, triple-click BOOTSEL
+once to install a compatible development build. Keep each press short.
 
 ### Pairing the Controller
 

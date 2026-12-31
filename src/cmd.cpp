@@ -73,6 +73,12 @@ uint16_t pico_cmd_get(uint8_t report_id, uint8_t *buffer, uint16_t reqlen) {
             if (reqlen >= 4) {
                 buffer[2] = speaker_restore.restored_source();
                 buffer[3] = speaker_restore.restored_level();
+                if (reqlen >= 5) {
+                    // Capabilities are independent of the audio flags. Clients
+                    // can discover the compiled command without a test reboot.
+                    buffer[4] = ENABLE_REBOOT_BOOTSEL ? 0x01 : 0x00;
+                    return 5;
+                }
                 return 4;
             }
             return 2;

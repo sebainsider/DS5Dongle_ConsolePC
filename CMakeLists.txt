@@ -84,10 +84,10 @@ else ()
 endif ()
 
 set(VERSION "dev" CACHE STRING "Program version string")
-# The reboot-to-BOOTSEL host command is a local-development affordance. Only
-# builds using the default VERSION="dev" keep it; every explicit VERSION
-# (GitHub Actions SHA builds and release tags) leaves it out.
-if (VERSION STREQUAL "dev")
+# Re-evaluate the version on every configure. Reusing a dev build directory
+# for a release must never carry the reboot command into that release.
+option(DS5_DEV_BOOTSEL "Allow host reboot to BOOTSEL on dev and dev-* firmware" ON)
+if (DS5_DEV_BOOTSEL AND VERSION MATCHES "^dev(-[A-Za-z0-9][A-Za-z0-9._-]*)?$")
         set(ENABLE_REBOOT_BOOTSEL_VALUE 1)
 else ()
         set(ENABLE_REBOOT_BOOTSEL_VALUE 0)
