@@ -220,16 +220,16 @@ static bool __not_in_flash_func(audio_send_haptics_only)(const uint8_t *haptics,
 //  - Nothing on any channel for AUDIO_HANGOVER_US: no reports at all.
 //  - Nothing on the speaker channels for SPEAKER_HANGOVER_US: the 142-byte
 //    haptics-only report instead of the 547-byte one carrying Opus silence.
-//    The hangover is longer so pauses in a sound don't switch the report type
-//    back and forth.
+//    Allow longer pauses except under heavy Real Time output traffic.
 // Both end with the first sample that isn't silent (audio_loop).
 #define AUDIO_HANGOVER_US 300000
 #define SPEAKER_HANGOVER_US 2000000
 #define SILENCE_LEVEL 2
 static uint64_t audio_active_until_us = 0;
-static uint64_t speaker_active_until_us = 0;
+static uint64_t last_speaker_us = 0;
 static inline bool speaker_wanted(const Config_body &cfg) {
-    return cfg.speaker_select != 3 && time_us_64() <= speaker_active_until_us;
+    return cfg.speaker_select != 3 && last_speaker_us &&
+           time_us_64() - last_speaker_us <= SPEAKER_HANGOVER_US;
 }
 
 // Both paths share one 512-frame USB clock, even with the speaker gated.
@@ -272,7 +272,7 @@ void audio_reset_output() {
     if (!last_pcm_us) return;
     usb_phase = 0;
     ++usb_block; // break continuity with any encode still running on core 1
-    last_pcm_us = audio_active_until_us = speaker_active_until_us = 0;
+    last_pcm_us = audio_active_until_us = last_speaker_us = 0;
     pending.count = 0;
     resampler.Reset();
 #if !DISABLE_SPEAKER_PROC
@@ -433,9 +433,16 @@ void __not_in_flash_func(audio_loop)() {
         const bool hap = s[2] > SILENCE_LEVEL || s[2] < -SILENCE_LEVEL || s[3] > SILENCE_LEVEL || s[3] < -SILENCE_LEVEL;
         if (spk || hap) audio_active_until_us = now + AUDIO_HANGOVER_US;
         if (spk) {
-            speaker_active_until_us = now + SPEAKER_HANGOVER_US;
+            last_speaker_us = now;
             break;
         }
+    }
+    // State traffic may start after the sound. Once the speaker has been
+    // quiet for a full audio hangover, release its airtime until actual
+    // audio returns, even if the state traffic subsides in the meantime.
+    if (last_speaker_us && now - last_speaker_us >= AUDIO_HANGOVER_US &&
+        cfg.polling_rate_mode == 3 && bt_frequent_state_reports(now)) {
+        last_speaker_us = 0;
     }
 
     WDL_ResampleSample *in_buf;

@@ -150,6 +150,29 @@ int main() {
         while (tick < 6401) pump(tick % 2100 < 40);
         assert(received == 600 && max_gap <= (mode ? 12u : 23u));
         assert(speaker_blocks > 550 && speaker_blocks < 600);
+        // With frequent state updates in Real Time, release silent Opus
+        // early. Each isolated click must still reach the decoder.
+        begin(mode, 0, 1, false);
+        cfg.polling_rate_mode = 3;
+        busy_state_stream = true;
+        for (unsigned onset : {0, 645, 1291, 1936}) {
+            while (tick < onset) pump(false);
+            const unsigned prior_sound = with_sound;
+            while (tick < onset + 44) pump(tick == onset);
+            assert(with_sound > prior_sound);
+            while (tick < onset + 400) pump(false);
+            const unsigned prior_blocks = speaker_blocks;
+            while (tick < onset + 600) pump(false);
+            assert(speaker_blocks == prior_blocks);
+        }
+        while (tick < 2560) pump(false);
+        assert(received == 240 && max_gap <= (mode ? 12u : 23u));
+        // Sustained sound must never be trimmed, even under load.
+        begin(mode, 0, 1, false);
+        while (tick < 641) pump(true);
+        assert(received == 60 && speaker_blocks == received && with_sound);
+        cfg.polling_rate_mode = 0;
+        busy_state_stream = false;
         // Re-enable after the gate expired with one encoded half still pending.
         begin(mode, 0, 0, false);
         while (tick < 2112) pump(tick == 0 || tick >= 2002);
@@ -172,5 +195,5 @@ int main() {
     }
     opus_encoder_destroy(encoder);
     opus_decoder_destroy(monitor);
-    puts("PASS: stereo haptics, Opus decode, 128 one-tick clicks, short USB reads, counter wrap, gate cycles, stalls and restart.");
+    puts("PASS: stereo haptics, Opus decode, one-tick clicks, short USB reads, counter wrap, busy and idle gate cycles, stalls and restart.");
 }

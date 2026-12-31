@@ -34,14 +34,18 @@ public:
             recent_state_us[next_state] = now_us;
             next_state = (next_state + 1) % STATE_COUNT;
         }
-        const uint64_t oldest = recent_state_us[next_state];
-        const bool mixed_load = slots >= 5 && oldest && now_us - oldest <= 20'000;
+        const bool mixed_load = slots >= 5 && frequent_state_reports(now_us);
 
         // Leave four entries in the ten-report FIFO for the change to
         // take effect. Keep estimating one-slot demand while using longer
         // packets so the faster drain doesn't immediately undo the change.
         if (mixed_load || finish_us > now_us + 13'000 || depth >= 6)
             normal_until_us = now_us + 1'500'000;
+    }
+
+    bool frequent_state_reports(uint64_t now_us) const {
+        const uint64_t oldest = recent_state_us[next_state];
+        return oldest && now_us - oldest <= 20'000;
     }
 
     Change change(uint64_t now_us, bool realtime) const {

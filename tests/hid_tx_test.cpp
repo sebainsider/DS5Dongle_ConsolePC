@@ -87,6 +87,36 @@ static void speaker_transition(bool single) {
     assert(block == 204 && changes == 2 && !was_mixed);
 }
 
+static void busy_speaker_tail(bool single, bool realtime, bool busy) {
+    start(single, true);
+    cfg.polling_rate_mode = realtime ? 3 : 2;
+    busy_state_stream = false;
+    // Keep haptics running. Start a stream of control updates *after*
+    // the click, then stop it. Silence must not reopen the speaker.
+    unsigned next_block = 0;
+    while (tick < 1024) {
+        busy_state_stream = busy && tick >= 150 && tick < 520;
+        pump(tick < 40 || (tick >= 700 && tick < 740));
+        tx.service(time_us_64(), ready, record_send);
+        if (delivered.empty()) continue;
+        const auto &p = delivered.back();
+        const bool mixed = p[0] != 0x32;
+        if (tick >= 50 && tick <= 335) assert(mixed);
+        if (tick >= 380 && tick < 700) assert(mixed == !(realtime && busy));
+        if (tick >= 730) assert(mixed);
+        const unsigned off = mixed ? (single ? 13 : 12) : 10;
+        assert(p[off - 3] == static_cast<uint8_t>(254 + next_block));
+        for (unsigned i = 0; i < (single ? 1u : 2u); ++i) {
+            assert(p[off + 64 * i] == 1 + next_block % 120);
+            ++next_block;
+        }
+        delivered.clear();
+    }
+    assert(next_block == 96);
+    cfg.polling_rate_mode = 0;
+    busy_state_stream = false;
+}
+
 static void full_queue(bool single, bool sound) {
     start(single, sound);
     for (unsigned id = 0; id < tx.CAPACITY; ++id) control(id);
@@ -201,6 +231,9 @@ int main() {
     audio_init();
     for (bool single : {false, true}) {
         speaker_transition(single);
+        busy_speaker_tail(single, true, true);
+        busy_speaker_tail(single, true, false);
+        busy_speaker_tail(single, false, true);
         for (bool sound : {false, true}) {
             full_queue(single, sound);
             for (unsigned hz : {240, 400, 500}) mixed_stream(single, sound, hz);

@@ -77,8 +77,11 @@ static void burst_window(unsigned count, unsigned age_us, Policy::Change expecte
     p.completed();
     for (unsigned i = 0; i < count; ++i)
         p.queued(t + 3'000 * i, 78, 1);
+    assert(p.frequent_state_reports(t + age_us) == (expected == Policy::NORMAL));
     p.queued(t + age_us, 398, 1);
     assert(p.change(t + age_us, true) == expected);
+    p.connected(t + age_us + 1);
+    assert(!p.frequent_state_reports(t + age_us + 1));
 }
 
 int main() {

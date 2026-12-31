@@ -16,10 +16,12 @@
 #define DISABLE_SPEAKER_PROC 0
 #define ENABLE_DEBUG 0
 struct Config_body {
-    int mic_select=3, speaker_select=3, audio_buffer_length=32, packet_mode=1;
+    int mic_select=3, speaker_select=3, audio_buffer_length=32, packet_mode=1, polling_rate_mode=0;
     float haptics_gain=1.f;
 } cfg;
 const Config_body& get_config(){return cfg;}
+bool busy_state_stream=false;
+bool bt_frequent_state_reports(uint64_t){return busy_state_stream;}
 uint8_t reportSeqCounter=0,packetCounter=0;
 uint32_t tick=0;
 uint64_t time_us_64(){return 1000000ull+tick*1000ull;}

@@ -159,6 +159,10 @@ static constexpr uint16_t ONE_SLOT_MASK =
     ACL_PACKET_TYPES_2DH5 | ACL_PACKET_TYPES_3DH5;
 static_assert(ONE_SLOT_MASK == 0x3318);
 
+bool bt_frequent_state_reports(uint64_t now_us) {
+    return packet_policy.frequent_state_reports(now_us);
+}
+
 void bt_packet_type_task() {
     if (!input_seen || !bt_is_connected() || acl_handle == HCI_CON_HANDLE_INVALID) return;
     const uint64_t now = time_us_64();
