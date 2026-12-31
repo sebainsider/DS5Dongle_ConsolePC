@@ -137,7 +137,7 @@ static bool audio10_set_req_entity(tusb_control_request_t const *p_request, uint
                             SetStateData state = {
                                 .AllowHeadphoneVolume = 1,
                                 .AllowSpeakerVolume = 1,
-                                .VolumeHeadphones = static_cast<uint8_t>(100.0f + volume[index]),
+                                .VolumeHeadphones = speaker_level_from_db(volume[index]),
                                 .VolumeSpeaker = speaker_level_from_db(volume[index]),
                             };
 #if !DISABLE_SPEAKER_PROC
