@@ -42,11 +42,57 @@ static void stream(unsigned hz, unsigned bytes, unsigned frames, bool overload) 
     }
 }
 
+// A game can already be sending HID updates when a sound starts. Do
+// not wait for a backlog, or carry the burst across a reconnect.
+static void speaker_onset() {
+    Policy p;
+    const uint64_t t = 0x100000000ull;
+    p.connected(t - 5'000'000);
+    p.requested(t, Policy::ONE_SLOT);
+    p.completed();
+    for (unsigned i = 0; i < 4; ++i) {
+        p.queued(t + i * 4'000, 78, 1);
+    }
+    p.queued(t + 13'000, 142, 1);
+    assert(p.change(t + 13'000, true) == Policy::NONE);
+    p.queued(t + 14'000, 547, 1);
+    assert(p.change(t + 14'000, true) == Policy::NORMAL);
+    p.requested(t + 14'000, Policy::NORMAL);
+    p.completed();
+    // Sparse controls must not extend the hold just because sound continues.
+    p.queued(t + 100'000, 78, 1);
+    p.queued(t + 105'000, 547, 1);
+    assert(p.change(t + 1'513'999, true) == Policy::NONE);
+    assert(p.change(t + 1'514'000, true) == Policy::ONE_SLOT);
+    p.connected(t + 2'000'000);
+    p.queued(t + 7'000'000, 547, 1);
+    assert(p.change(t + 7'000'000, true) == Policy::ONE_SLOT);
+}
+
+static void burst_window(unsigned count, unsigned age_us, Policy::Change expected) {
+    Policy p;
+    const uint64_t t = 0x100000000ull - 10'000;
+    p.connected(t - 5'000'000);
+    p.requested(t, Policy::ONE_SLOT);
+    p.completed();
+    for (unsigned i = 0; i < count; ++i)
+        p.queued(t + 3'000 * i, 78, 1);
+    p.queued(t + age_us, 398, 1);
+    assert(p.change(t + age_us, true) == expected);
+}
+
 int main() {
+    speaker_onset();
+    burst_window(3, 12'000, Policy::NONE);
+    burst_window(4, 20'000, Policy::NORMAL);
+    burst_window(4, 20'001, Policy::NONE);
+    burst_window(5, 22'000, Policy::NORMAL); // four newest, not four oldest
     stream(500, 142, 1, false); // haptics
-    stream(240, 398, 1, false); // single speaker frame
-    stream(240, 547, 2, false); // double speaker frame
-    stream(400, 547, 2, false);
+    stream(125, 398, 1, false);
+    stream(125, 547, 2, false);
+    stream(240, 398, 1, true); // single speaker frame
+    stream(240, 547, 2, true); // double speaker frame
+    stream(400, 547, 2, true);
     stream(500, 547, 2, true);
 
     Policy p;

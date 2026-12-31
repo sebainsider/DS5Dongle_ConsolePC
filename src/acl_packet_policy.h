@@ -24,10 +24,23 @@ public:
         finish_us += slots * 1300u;
         if (finish_us > now_us + 20'000) finish_us = now_us + 20'000;
 
+        // The FIFO cannot see packets already handed to the radio. At
+        // 400 state updates/s a Double speaker report plus eight updates
+        // costs 19.5 ms per 21.3 ms, even before radio stalls. Audio can
+        // expire in 10.7 ms while the nominal backlog stays below 13 ms.
+        // Remember four small reports over roughly one Double period.
+        // The 398/547-byte speaker reports need 5/7 slots, haptics only 2.
+        if (slots == 1) {
+            recent_state_us[next_state] = now_us;
+            next_state = (next_state + 1) % STATE_COUNT;
+        }
+        const uint64_t oldest = recent_state_us[next_state];
+        const bool mixed_load = slots >= 5 && oldest && now_us - oldest <= 20'000;
+
         // Leave four entries in the ten-report FIFO for the change to
         // take effect. Keep estimating one-slot demand while using longer
         // packets so the faster drain doesn't immediately undo the change.
-        if (finish_us > now_us + 13'000 || depth >= 6)
+        if (mixed_load || finish_us > now_us + 13'000 || depth >= 6)
             normal_until_us = now_us + 1'500'000;
     }
 
@@ -53,6 +66,9 @@ public:
     }
 
 private:
+    static constexpr unsigned STATE_COUNT = 4;
+    uint64_t recent_state_us[STATE_COUNT]{};
+    unsigned next_state = 0;
     uint64_t finish_us = 0;
     uint64_t normal_until_us = 0;
     uint64_t wait_until_us = 0;
