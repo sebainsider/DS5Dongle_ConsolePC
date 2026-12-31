@@ -121,6 +121,18 @@ the host can cache its requested value. Ignoring UAC changes cannot prevent a ga
 Windows per-application mixer from attenuating audio samples before they reach
 the dongle.
 
+### Dock Events (optional)
+
+In a compatible web configurator, open **USB & System → Power & dock** and
+enable **Dock Events**. Save to flash for persistence, then select **Reconnect USB**.
+The default is off. The Python tool exposes the same setting as `dock_events`.
+Neither keyboard shortcuts nor touchpad mouse are required.
+
+The dongle sends `DOCKED` after one second of continuous contact and
+`UNDOCKED` after 200 ms of continuous removal while connected. Sleep and
+disconnect still trigger independently at two seconds if enabled. See the
+[wire format and test reader](docs/dock-events.md).
+
 ### Speaker volume after reconnecting
 
 On Pico 2 W, the dongle initializes the built-in speaker when playback opens

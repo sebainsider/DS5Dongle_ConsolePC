@@ -11,6 +11,8 @@ PLATFORM = r'''#pragma once
 #include <cstdint>
 #include <vector>
 #include "usb.h"
+#include "usb_descriptors.h"
+inline void usb_hid_on_mount() { usb_aux_hid = {true, false, false, false}; }
 
 struct Config { bool enable_wake = true; uint8_t controller_mode = 2; };
 inline bool is_dse;

@@ -1,4 +1,5 @@
 // Run the real polling loop with a busy HID endpoint and a controllable clock.
+#define ENABLE_WAKE_HID
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
@@ -29,13 +30,18 @@ static bool suspended;
 static unsigned resets, restores;
 static bool radio_polled, tx_polled;
 static void check_playback();
+static void check_dock();
+static bool connected = true;
+static unsigned sleeps, disconnects, dock_probes;
+static bool dock_ready = true, dock_accept = true;
+static std::vector<std::vector<uint8_t>> events;
 
 uint32_t time_us_32() { return now; }
 uint64_t time_us_64() { return now; }
 uint64_t get_absolute_time() { return now; }
 uint32_t to_ms_since_boot(uint64_t t) { return t / 1000; }
 void bt_register_data_callback(bt_data_callback_t cb) { receive = cb; }
-bool bt_is_connected() { return true; }
+bool bt_is_connected() { return connected; }
 bool tud_mounted() { return true; }
 bool tud_suspended() { return suspended; }
 void audio_reset_output() { ++resets; }
@@ -94,6 +100,7 @@ void bt_inquiring_led() {
     assert(attempts.size() == (trials[trial].reject_first ? 2u : 1u));
     if (++trial == std::size(trials)) {
         check_playback();
+        check_dock();
         std::exit(0);
     }
     pass = 0;
@@ -131,7 +138,30 @@ void watchdog_enable(int, bool) {}
 void watchdog_update() {}
 void gpio_on_disconnect() {}
 int bt_init() { return 0; }
-bool bt_disconnect() { return true; }
+bool bt_disconnect() { ++disconnects; return true; }
+void trigger_host_sleep() { ++sleeps; }
+void wake_init() {}
+void wake_on_bt_input(const uint8_t *, uint16_t) {}
+void wake_task() {}
+void button_shortcut_tick(const USBGetStateData &) {}
+void button_shortcut_reset() {}
+void button_shortcut_task() {}
+void touchpad_mouse_tick(const USBGetStateData &) {}
+void touchpad_mouse_task() {}
+void touchpad_mouse_filter_report(USBGetStateData &) {}
+uint8_t usb_keyboard_instance() { return usb_keyboard_only ? 0 : 1; }
+bool tud_hid_n_ready(uint8_t instance) {
+    ++dock_probes;
+    assert(instance == (usb_aux_hid.keyboard ? 2 : 1));
+    return dock_ready;
+}
+bool tud_hid_n_report(uint8_t instance, uint8_t id, const void *data, uint16_t size) {
+    assert(instance == (usb_aux_hid.keyboard ? 2 : 1) && id == 0xFC && size == 7);
+    if (!dock_accept) return false;
+    const auto *bytes = static_cast<const uint8_t *>(data);
+    events.emplace_back(bytes, bytes + size);
+    return true;
+}
 void bt_packet_type_task() {}
 void bt_tx_task() {
     // A queued output must not be serviced ahead of an available USB
@@ -188,4 +218,110 @@ static void check_playback() {
     input(false, 3);
     assert(tud_audio_set_itf_cb(0, &close));
     assert(!spk_active && resets == 3);
+}
+
+static void check_dock() {
+    auto &cfg = get_config();
+    ready = false;
+    uint8_t packet[3 + sizeof(USBGetStateData)]{0xa1, 0x31, 1};
+    auto sample = [&](bool contact, unsigned delta_us = 0) {
+        now += delta_us;
+        packet[56] = contact ? 0x40 : 0x18; // USB cable with power and data
+        const unsigned before = dock_probes;
+        receive(INTERRUPT, packet, sizeof(packet));
+        assert(dock_probes == before); // No endpoint access in the BT callback.
+        dock_event_task();
+    };
+    auto hold = [&](bool contact, unsigned ms) {
+        sample(contact);
+        for (unsigned i = 0; i < ms; ++i) sample(contact, 1000);
+    };
+    hold(false, 250);
+    hold(true, 2300);
+    cfg.dock_events = 1; // Editing a setting does not change the active profile.
+    hold(false, 250);
+    hold(true, 2300);
+    assert(dock_probes == 0 && !sleeps && !disconnects);
+
+    usb_aux_hid.dock = true;
+    hold(true, 3000); // Already on dock at mount.
+    hold(false, 199);
+    hold(true, 1100);
+    hold(false, 200);
+    hold(true, 999);
+    hold(false, 300);
+    assert(dock_probes == 0);
+    now = (now | 0xFFFFFFFFULL) - 600'000;
+    input_timeout_task();
+    sample(false);
+    hold(true, 999); // Cross the 32-bit clock wrap.
+    packet[56] = 0;
+    receive(INTERRUPT, packet, sizeof(packet) - 1);
+    packet[2] = 2;
+    receive(INTERRUPT, packet, sizeof(packet)); // Microphone
+    packet[2] = 1;
+    assert(dock_probes == 0);
+    sample(true, 1000);
+    assert(events.size() == 1 && events[0] == std::vector<uint8_t>({1, 1, 0, 1, 0, 0, 0}));
+    hold(true, 600'000); // Ten minutes at 1 kHz, no more endpoint probes.
+    hold(false, 199);
+    hold(true, 1300);
+    hold(false, 199);
+    assert(dock_probes == 1);
+    sample(false, 1000);
+    assert(events.size() == 2 && events[1] == std::vector<uint8_t>({1, 0, 0, 2, 0, 0, 0}));
+
+    cfg.sleep_on_dock = cfg.disconnect_on_dock = 1;
+    usb_aux_hid = {true, true, true, true};
+    dock_ready = false;
+    hold(true, 1000);
+    assert(events.size() == 2 && dock_events.has_pending());
+    dock_ready = true;
+    dock_accept = false;
+    dock_event_task();
+    dock_accept = true;
+    dock_event_task();
+    hold(true, 999);
+    assert(events.size() == 3 && events.back()[3] == 3 && !sleeps && !disconnects);
+    sample(true, 1000);
+    hold(true, 500);
+    assert(sleeps == 1 && disconnects == 1);
+    connected = false;
+    sample(false); // Synthetic disconnect frame
+    connected = true;
+    hold(true, 1200);
+    hold(false, 250);
+    assert(events.size() == 3);
+
+    cfg.sleep_on_dock = cfg.disconnect_on_dock = 0;
+    hold(true, 800);
+    sample(true, InputTimeout::TIMEOUT_US); // Gap just before a new sample.
+    hold(true, 1200);
+    hold(false, 250);
+    assert(events.size() == 3);
+    dock_ready = false;
+    hold(true, 1000);
+    hold(false, 200); // Only the latest edge survives.
+    dock_ready = true;
+    dock_event_task();
+    assert(events.size() == 4 && events.back()[1] == 0 && events.back()[3] == 5);
+    dock_ready = false;
+    hold(true, 1500);
+    assert(!dock_events.has_pending()); // Stale even with fresh input.
+    hold(false, 200);
+    now += InputTimeout::TIMEOUT_US;
+    input_timeout_task();
+    dock_ready = true;
+    dock_event_task();
+    assert(events.size() == 4 && !dock_events.has_pending());
+    hold(false, 250);
+    dock_ready = false;
+    hold(true, 1000);
+    usb_reconfiguring = true;
+    dock_event_task();
+    assert(!dock_events.has_pending());
+    usb_reconfiguring = false;
+    dock_ready = true;
+    hold(true, 1500);
+    assert(events.size() == 4);
 }
