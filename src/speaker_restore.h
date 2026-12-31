@@ -23,6 +23,7 @@ public:
         }
         usb_muted = master_muted;
         linked = true;
+        last_level = last_source = 0;
         request();
     }
 
@@ -75,13 +76,24 @@ public:
         const uint8_t target = known ? level : speaker_level_from_db(usb_db);
         state.VolumeSpeaker = speaker_muted() ? 0 : target;
         --attempts;
-        if (send(state)) attempts = 0;
+        if (send(state)) {
+            attempts = 0;
+            last_level = state.VolumeSpeaker;
+            last_source = known ? 2 : 1;
+        }
     }
+
+    // Last restore accepted by the Bluetooth stack on this link. This
+    // describes the command, not whether the speaker produced sound.
+    uint8_t restored_level() const { return last_level; }
+    uint8_t restored_source() const { return last_source; }
 
 private:
     uint8_t peer[6]{};
     uint8_t level = 0;
     uint8_t attempts = 0;
+    uint8_t last_level = 0;
+    uint8_t last_source = 0;
     bool known = false;
     bool usb_muted = false;
     bool hid_muted = false;

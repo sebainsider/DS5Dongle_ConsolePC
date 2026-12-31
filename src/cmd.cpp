@@ -17,6 +17,7 @@
 #endif
 #include "pico/time.h"
 #include "audio.h"
+#include "speaker_restore.h"
 #include "usb.h"
 
 extern bool spk_active;
@@ -67,6 +68,13 @@ uint16_t pico_cmd_get(uint8_t report_id, uint8_t *buffer, uint16_t reqlen) {
             if (audio_mic_active() && get_config().mic_select != 3) flags |= 0x01;
             if (spk_active && get_config().speaker_select != 3) flags |= 0x02;
             buffer[1] = flags;
+            // Optional diagnostics after the existing RSSI and activity bytes.
+            // Source: 0 = not sent, 1 = USB endpoint, 2 = accepted HID/UAC level.
+            if (reqlen >= 4) {
+                buffer[2] = speaker_restore.restored_source();
+                buffer[3] = speaker_restore.restored_level();
+                return 4;
+            }
             return 2;
         }
 #if ENABLE_VERBOSE

@@ -16,7 +16,7 @@ static bool send(const SetStateData &state) {
     return accepted;
 }
 
-static constexpr uint8_t a[6]{1, 2, 3, 4, 5, 6}, b[6]{1, 2, 3, 4, 5, 7};
+static constexpr uint8_t a[6]{1,2,3,4,5,6}, b[6]{1,2,3,4,5,7};
 
 static void cold_start() {
     SpeakerRestore speaker;
@@ -27,8 +27,10 @@ static void cold_start() {
     speaker.connected(a, false);
     speaker.restore(0, true, send);
     assert(!speaker.pending(true) && sends == 0); // UAC locked
+    assert(speaker.restored_source() == 0);
     speaker.restore(0, false, send);
-    assert(sends == 1 && sent_level == 100 && !speaker.pending(false));
+    assert(sends == 1 && sent_level == 100 && speaker.restored_source() == 1);
+    assert(speaker.restored_level() == 100 && !speaker.pending(false));
     speaker.restore(0, false, send);
     assert(sends == 1); // no repeated writes on the input path
 
@@ -43,6 +45,7 @@ static void cold_start() {
     assert(speaker_level_from_db(-128) == 0 && speaker_level_from_db(8) == 100);
 
     speaker.connected(b, true);
+    assert(speaker.restored_source() == 0);
     speaker.restore(0, false, send);
     assert(sends == 4 && sent_level == 0);
     SetStateData game_mic{.AllowAudioMute = 1, .MicMute = 1};
@@ -55,7 +58,7 @@ static void cold_start() {
     speaker.request();
     speaker.filter(level);
     speaker.restore(0, true, send); // accepted HID despite UAC lock
-    assert(sends == 6 && sent_level == 61);
+    assert(sends == 6 && sent_level == 61 && speaker.restored_source() == 2);
 }
 
 static void reconnect() {
@@ -84,6 +87,7 @@ static void reconnect() {
     speaker.connected(a, false);
     speaker.restore(0, false, send);
     assert(sends == 1 && sent_level == 38 && speaker.pending(false));
+    assert(speaker.restored_source() == 0);
 
     // A new command wins between retries, including explicit volume zero.
     level.VolumeSpeaker = 0;
@@ -123,7 +127,7 @@ static void reconnect() {
     speaker.connected(b, false);
     accepted = true;
     speaker.restore(-30, false, send);
-    assert(sends == 8 && sent_level == 70);
+    assert(sends == 8 && sent_level == 70 && speaker.restored_source() == 1);
 }
 
 int main() {

@@ -104,17 +104,25 @@ the host can cache its requested value. Ignoring UAC changes cannot prevent a ga
 Windows per-application mixer from attenuating audio samples before they reach
 the dongle.
 
-### Built-in speaker volume
+### Speaker volume after reconnecting
 
-When playback starts or the controller reconnects during playback, the dongle
-restores the last accepted speaker level for that controller, including zero.
-It remembers the level in RAM until another controller connects or the dongle
-loses power. A mute from either USB Audio or the game takes priority.
+On Pico 2 W, the dongle initializes the built-in speaker when playback opens
+or Bluetooth reconnects during playback. It waits for a controller input
+report and a free transmit slot. An accepted USB Audio or HID speaker level,
+including zero, takes priority. The dongle remembers it in RAM for the same
+controller until another controller connects or the dongle loses power.
 
-If the host has not set a level, the dongle uses the USB playback master
-level (initially 0 dB, controller level 100). Ignoring USB Audio volume
-changes disables this fallback. The restore applies only when the built-in
-speaker is selected, including automatic routing without headphones.
+After a cold start the host may open audio without sending a volume command.
+In that case the dongle uses its USB playback master's current level, initially
+0 dB (controller level 100). A reported mute sends zero. Locking USB Audio
+volume changes disables this fallback. The restore leaves the microphone,
+headphones and haptic controls alone. It never writes to flash.
+
+On h2-spk2, feature report 0xF9 keeps the original RSSI and activity bytes.
+The next two payload bytes give the last successful restore on this link.
+Byte 2 is the source (0 = none, 1 = playback master, 2 = accepted host level)
+and byte 3 is the level sent. Success indicates Bluetooth stack acceptance.
+Check the sound at the controller to verify playback.
 
 ## Community Fork
 
