@@ -42,6 +42,10 @@ uint64_t get_absolute_time() { return now; }
 uint32_t to_ms_since_boot(uint64_t t) { return t / 1000; }
 void bt_register_data_callback(bt_data_callback_t cb) { receive = cb; }
 bool bt_is_connected() { return connected; }
+bool is_pico_cmd(uint8_t) { std::abort(); }
+uint16_t pico_cmd_get(uint8_t, uint8_t *, uint16_t) { std::abort(); }
+std::vector<uint8_t> get_feature_data(uint8_t, uint16_t) { std::abort(); }
+std::vector<uint8_t> get_feature_data_live(uint8_t, uint16_t) { std::abort(); }
 bool tud_mounted() { return true; }
 bool tud_suspended() { return suspended; }
 void audio_reset_output() { ++resets; }
@@ -112,7 +116,7 @@ void bt_inquiring_led() {
 #define SYS_CLOCK_KHZ 150000
 enum { VREG_VOLTAGE_DEFAULT, TUSB_ROLE_DEVICE, TUSB_SPEED_FULL, BOARD_TUD_RHPORT,
        CYW43_WL_GPIO_LED_PIN, CFG_TUD_HID_EP_BUFSIZE = 64 };
-enum hid_report_type_t { HID_REPORT_TYPE_FEATURE, HID_REPORT_TYPE_OUTPUT };
+enum hid_report_type_t { HID_REPORT_TYPE_FEATURE, HID_REPORT_TYPE_OUTPUT, HID_REPORT_TYPE_INPUT };
 struct tusb_control_request_t { uint16_t wIndex, wValue; };
 struct tusb_rhport_init_t { int role, speed; };
 uint8_t tu_u16_low(uint16_t v) { return v & 0xff; }
@@ -323,5 +327,87 @@ static void check_dock() {
     usb_reconfiguring = false;
     dock_ready = true;
     hold(true, 1500);
+    assert(events.size() == 4);
+
+    // A returning controller can arrive long before USB is ready for the
+    // full profile. Wait for live input, not a mic packet or a short frame.
+    events.clear();
+    dock_events.link_opened(true, true);
+    usb_keyboard_only = true;
+    dock_events.mounted(true, false);
+    hold(false, 3000);
+    usb_keyboard_only = false;
+    usb_reconfiguring = true;
+    hold(false, 700);
+    usb_reconfiguring = false;
+    dock_events.mounted(false, true);
+    receive(INTERRUPT, packet, sizeof(packet) - 1);
+    packet[2] = 2;
+    receive(INTERRUPT, packet, sizeof(packet));
+    packet[2] = 1;
+    assert(!dock_events.has_pending());
+    const auto snapshot = [] {
+        std::vector<uint8_t> value(7, 0xff);
+        assert(tud_hid_get_report_cb(2, 0xfc, HID_REPORT_TYPE_INPUT, value.data(), 6) == 0);
+        assert(tud_hid_get_report_cb(2, 0xfc, HID_REPORT_TYPE_FEATURE, value.data(), 7) == 0);
+        assert(tud_hid_get_report_cb(2, 0xfc, HID_REPORT_TYPE_INPUT, value.data(), 7) == 7);
+        return value;
+    };
+    hold(false, 349);
+    assert(events.empty() && dock_events.has_pending());
+    dock_ready = false;
+    hold(false, 70);
+    dock_ready = true;
+    dock_accept = false;
+    sample(false);
+    assert(snapshot() == std::vector<uint8_t>(7) && events.empty());
+    dock_accept = true;
+    dock_event_task();
+    assert(events.size() == 1 && events[0] == std::vector<uint8_t>({1, 2, 0, 1, 0, 0, 0}));
+    assert(snapshot() == events[0] && snapshot() == events[0]);
+    hold(false, 4999);
+    assert(snapshot() == events[0]);
+    sample(false, 1000);
+    assert(snapshot() == std::vector<uint8_t>(7));
+    hold(true, 1000);
+    hold(false, 200);
+    assert(events.size() == 3 && events[1][1] == 1 && events[1][3] == 2 &&
+           events[2][1] == 0 && events[2][3] == 3);
+    dock_events.mounted(false, true); // USB-only reconnect
+    hold(false, 600);
+    sample(false, InputTimeout::TIMEOUT_US);
+    hold(false, 600); // input recovers without losing Bluetooth
+    dock_events.link_opened(false, true); // PS + Share
+    dock_events.mounted(false, true);
+    hold(false, 600);
+    assert(events.size() == 3);
+    dock_events.link_opened(true, true);
+    dock_events.link_closed(); // gone before the full mount
+    dock_events.mounted(false, true);
+    hold(false, 600);
+    dock_events.link_opened(true, true);
+    dock_events.mounted(false, true);
+    hold(false, 200);
+    dock_events.link_closed(); // gone during reader grace
+    hold(false, 600);
+    assert(events.size() == 3);
+    dock_events.link_opened(true, true);
+    dock_events.mounted(false, true);
+    dock_ready = false;
+    hold(false, 900);
+    dock_ready = true;
+    hold(false, 500);
+    assert(events.size() == 3 && snapshot() == std::vector<uint8_t>(7));
+    dock_events.link_opened(true, true);
+    dock_events.mounted(false, true);
+    hold(true, 1200); // return while docked, no invented placement or removal
+    hold(false, 250);
+    assert(events.size() == 4 && events.back()[1] == 2);
+    assert(snapshot() == events.back());
+    dock_events.mounted(false, true);
+    assert(snapshot() == std::vector<uint8_t>(7));
+    dock_events.link_opened(true, true);
+    dock_events.mounted(false, false);
+    hold(false, 600);
     assert(events.size() == 4);
 }

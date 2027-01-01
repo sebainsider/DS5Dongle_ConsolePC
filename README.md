@@ -5,12 +5,13 @@
 > Turn a Raspberry Pi Pico2W (or other compatible board) into a wireless adapter for the DualSense (DS5) controller.
 
 **[Open the configurator](https://ds5dongle-config-web-xi.vercel.app/#config/system)**
-· [Download the OnDock baseline](../../releases/tag/dev-ondock-1)
+· [Download OnReconnect](../../releases/tag/dev-reconnect-1)
 · [Read dock events from an application](docs/dock-events.md)
 
 This fork builds on [awalol/DS5Dongle](https://github.com/awalol/DS5Dongle).
-The `dev-ondock-1` baseline includes the speaker and haptics fixes, input handling
-under load, and optional OnDock and OnUndock events.
+The `dev-reconnect-1` build adds Bluetooth reconnection notifications to
+the [OnDock baseline](../../releases/tag/dev-ondock-1). It retains the speaker
+and haptics fixes, input handling under load and optional dock events.
 
 ## Overview
 
@@ -33,7 +34,7 @@ This project enables the Raspberry Pi Pico2W (or other compatible board, e.g. th
 You have two options:
 
 - **Download a pre-built image** from [Releases](../../releases). For the
-  OnDock baseline on Pico 2 W, use `dev-ondock-1-pico2w.uf2`. Pico W and
+  OnReconnect build on Pico 2 W, use `dev-reconnect-1-pico2w.uf2`. Pico W and
   Waveshare RP2350B-Plus-W have separate files. Choose the one that matches
   your board. The [configuration tool](tools/config_tool.py) is optional.
 - **Build it yourself** — see [Build Instructions](#build-instructions)
@@ -49,7 +50,7 @@ You have two options:
 ### Updating development firmware from the PC
 
 Local builds named `dev` (the default) or `dev-<name>` include the host command
-to enter BOOTSEL. For example, pass `-DVERSION=dev-ondock-1` when configuring
+to enter BOOTSEL. For example, pass `-DVERSION=dev-reconnect-1` when configuring
 CMake. Use `-DDS5_DEV_BOOTSEL=OFF` to omit it. GitHub Actions disables it
 for every build, and ordinary SHA and release versions omit it locally too.
 
@@ -134,8 +135,14 @@ Neither keyboard shortcuts nor touchpad mouse are required.
 
 The dongle sends `DOCKED` after one second of continuous contact and
 `UNDOCKED` after 200 ms of continuous removal while connected. Sleep and
-disconnect still trigger independently at two seconds if enabled. See the
-[wire format and test reader](docs/dock-events.md).
+disconnect still trigger independently at two seconds if enabled.
+
+Starting with `dev-reconnect-1`, the same switch also reports `RECONNECTED`
+when a paired controller reconnects over Bluetooth and sends input. If the
+link closed on the dock, removing the controller silently and pressing PS
+produces `RECONNECTED` without a preceding `UNDOCKED`. Use
+`python tools/dock_events.py` to follow events across USB profile changes.
+See the [wire format and test reader](docs/dock-events.md).
 
 ### Speaker volume after reconnecting
 

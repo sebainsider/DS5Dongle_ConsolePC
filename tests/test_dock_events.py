@@ -28,6 +28,7 @@ class DockEventsTests(unittest.TestCase):
             dict(product_id=0x0ce6, usage_page=0xff31, usage=0x74, path=b'dock'),
         ]
         device = hid.device.return_value
+        device.get_input_report.side_effect = OSError('old firmware')
         dock = bytes.fromhex('fc 01 01 00 01 00 00 00')
         undock = bytes.fromhex('fc 01 00 00 02 01 00 00')
         device.read.side_effect = [dock, dock, [3] * 6, [1, 0, 0], undock[:-1],
@@ -36,10 +37,29 @@ class DockEventsTests(unittest.TestCase):
         with redirect_stdout(output), self.assertRaises(OSError):
             reader.listen(hid)
         device.open_path.assert_called_once_with(b'dock')
-        self.assertEqual(output.getvalue().splitlines()[1:], ['1 DOCKED', '258 UNDOCKED'])
+        self.assertEqual(output.getvalue().splitlines(), ['1 DOCKED', '258 UNDOCKED'])
         device.close.assert_called_once()
         device.send_feature_report.assert_not_called()
         device.get_feature_report.assert_not_called()
+
+    def test_reconnect_after_keyboard_profile(self):
+        hid = Mock()
+        dock = dict(product_id=0x0ce6, usage_page=0xff31, usage=0x74, path=b'dock')
+        hid.enumerate.side_effect = [[], [dock], [], [dock]]
+        device = hid.device.return_value
+        event = bytes.fromhex('fc 01 02 00 01 00 00 00')
+        device.get_input_report.side_effect = [event, bytes(8)]
+        device.read.side_effect = [event, OSError(), event, event, KeyboardInterrupt()]
+        output = StringIO()
+        with patch.object(reader.time, 'sleep'), redirect_stdout(output), self.assertRaises(KeyboardInterrupt):
+            reader.follow(hid)
+        self.assertEqual(output.getvalue().splitlines(), ['1 RECONNECTED'] * 2)
+        self.assertEqual(device.close.call_count, 2)
+        self.assertIsNone(reader.decode(bytes.fromhex('fc 01 03 00 01 00 00 00')))
+        self.assertIsNone(reader.decode(bytes.fromhex('fc 01 02 01 01 00 00 00')))
+        self.assertIsNone(reader.recent_reconnect(object()))
+        device.get_input_report.side_effect = [bytes.fromhex('fc 01 01 00 02 00 00 00')]
+        self.assertIsNone(reader.recent_reconnect(device))
 
     def test_v5_body(self):
         cfg = tool.unpack_config(bytes(tool.BODY_SIZE))

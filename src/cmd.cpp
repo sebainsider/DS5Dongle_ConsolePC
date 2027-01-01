@@ -76,7 +76,8 @@ uint16_t pico_cmd_get(uint8_t report_id, uint8_t *buffer, uint16_t reqlen) {
                 if (reqlen >= 5) {
                     // Capabilities are independent of the audio flags. Clients
                     // can discover the compiled command without a test reboot.
-                    buffer[4] = ENABLE_REBOOT_BOOTSEL ? 0x01 : 0x00;
+                    // Bit 1 advertises OnReconnect on the Dock Events collection.
+                    buffer[4] = 0x02 | (ENABLE_REBOOT_BOOTSEL ? 0x01 : 0x00);
                     return 5;
                 }
                 return 4;

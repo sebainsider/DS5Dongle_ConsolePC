@@ -123,7 +123,7 @@ static void dock_event_task() {
         dock_events.invalidate();
         return;
     }
-    dock_events.try_send(time_us_32(), InputTimeout::TIMEOUT_US, [](const uint8_t *data, uint16_t len) {
+    dock_events.try_send(time_us_64(), InputTimeout::TIMEOUT_US, [](const uint8_t *data, uint16_t len) {
         const uint8_t instance = usb_aux_hid.aux_instance();
         return tud_hid_n_ready(instance) && tud_hid_n_report(instance, DOCK_REPORT_ID, data, len);
     });
@@ -238,6 +238,14 @@ uint16_t tud_hid_get_report_cb(uint8_t itf, uint8_t report_id, hid_report_type_t
             return 8;
         }
         return 0;
+    }
+    if (!usb_keyboard_only && usb_aux_hid.dock && itf == usb_aux_hid.aux_instance() &&
+        report_type == HID_REPORT_TYPE_INPUT && report_id == DOCK_REPORT_ID && reqlen >= 7) {
+        if (usb_reconfiguring || !get_config().dock_events || !bt_is_connected() ||
+            !dock_events.recent_reconnect(time_us_64(), buffer)) {
+            memset(buffer, 0, 7);
+        }
+        return 7;
     }
     if (usb_keyboard_only || itf != 0) return 0;
 #endif

@@ -167,7 +167,7 @@ static AuxHidProfile configured_hid() {
 
 void usb_hid_on_mount() {
     usb_aux_hid = usb_keyboard_only ? AuxHidProfile{} : configured_hid();
-    dock_events = {};
+    dock_events.mounted(usb_keyboard_only, usb_aux_hid.dock);
 }
 #endif
 

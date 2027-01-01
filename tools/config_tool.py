@@ -296,7 +296,7 @@ FIELDS = [
     ("touchpad_mouse_toggle_button","u8",
      lambda v: 0 <= v < BUTTON_COUNT and v != BUTTON_NAME_TO_ID["pad"],
      "ButtonId held with touchpad click to toggle mouse (20=PS/Home default, 27=Disable; 21=Pad disallowed)"),
-    ("dock_events", "u8", lambda v: v in (0, 1), "0/1 (send dock/undock HID events, reconnect USB after changing)"),
+    ("dock_events", "u8", lambda v: v in (0, 1), "0/1 (dock, undock and BT reconnect events, reconnect USB after changing)"),
 ]
 FIELD_NAMES = [f[0] for f in FIELDS]
 # Little-endian, no padding -- matches __attribute__((packed)) Config_body.

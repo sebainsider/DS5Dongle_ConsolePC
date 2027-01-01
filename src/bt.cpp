@@ -7,6 +7,7 @@
 #include "bt.h"
 #include "acl_packet_policy.h"
 #include "controller_type.h"
+#include "dock_events.h"
 #include "hid_tx_queue.h"
 #include "radio_read.h"
 #include <unordered_map>
@@ -892,6 +893,7 @@ static void __not_in_flash_func(hci_packet_handler)(uint8_t packet_type, uint16_
             bt_rssi = 0;
             hid_control_cid = 0;
             hid_interrupt_cid = 0;
+            dock_events.link_closed();
 #if !DISABLE_SPEAKER_PROC
             speaker_restore.disconnected();
 #endif
@@ -1009,6 +1011,9 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                     send_fifo.clear();
                     audio_reset_output();
                     hid_interrupt_cid = local_cid;
+                    // Incoming HID links are returning controllers. Explicit
+                    // pairing opens an outgoing channel and must stay silent.
+                    dock_events.link_opened(!new_pair && get_config().dock_events, !ENABLE_SERIAL);
 #if !DISABLE_SPEAKER_PROC
                     bd_addr_t peer;
                     l2cap_event_channel_opened_get_address(packet, peer);
@@ -1062,6 +1067,7 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                 const uint16_t psm = l2cap_event_channel_opened_get_psm(packet);
                 hid_control_cid = 0;
                 hid_interrupt_cid = 0;
+                dock_events.link_closed();
                 send_fifo.clear();
                 audio_reset_output();
 #if !DISABLE_SPEAKER_PROC
@@ -1089,6 +1095,7 @@ static void __not_in_flash_func(l2cap_packet_handler)(uint8_t packet_type, uint1
                 printf("[L2CAP] HID Control closed cid=0x%04X\n", local_cid);
             } else if (local_cid != 0 && local_cid == hid_interrupt_cid) {
                 hid_interrupt_cid = 0;
+                dock_events.link_closed();
 #if !DISABLE_SPEAKER_PROC
                 speaker_restore.disconnected();
 #endif
